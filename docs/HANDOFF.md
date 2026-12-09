@@ -1111,4 +1111,5 @@
 - PR #96 병합(91e890f) 뒤 M2-12 5a 수집. Yahoo chart(1차, 원 가격 close)·CNBC unadjusted(2차)·Bybit 규격을 한 번 받았다. [보고](reports/D109-collection.md), [manifest](reports/D109-etf-manifest.json).
 - 1차 결측 0, 거절 0. SPY 2009-07-16 종가가 두 출처에서 1.117% 달라(93.11 vs 94.15, 시고저 동일) 2.2 규칙대로 동결하지 않고 멈췄다. 신호·손익 계산 없음.
 - 사용자 결정(2026-12-09): 그 한 세션만 2차 종가로 교체. 교체 뒤 재검사 통과, 동결 CSV(SPY `c396f46c…`, QQQ `122dba56…`, 각 5,744행)와 manifest 기록. build 바이트 재현 확인.
-- 다음: Codex가 PR #97 검토. Codex 연구 도구(5b)는 병렬. 사전 등록은 동결 manifest와 도구가 모두 병합된 뒤.
+- PR #97 Codex P2 2건·P3 반영: 2차 결측·거절은 명시 예외(2019-10-23·2023-04-06 결측, QQQ 2004-12-01 거절)만 허용, 교체는 1·2차 값 모두 고정, fetch log 여섯 파일 일치, CI tzdata 의존 제거. CSV 해시 그대로.
+- 다음: Codex가 PR #97 재검토. Codex 연구 도구(5b)는 병렬. 사전 등록은 동결 manifest와 도구가 모두 병합된 뒤.

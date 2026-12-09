@@ -15,7 +15,7 @@
   "stage1_data_status": "COMPLETE",
   "frozen": true,
   "freeze_stopped": [],
-  "tool_commit": "91b8fe9b0207e365c427bd8a93af798bcd90c1ed",
+  "tool_commit": "ba1ccf09f55b9752872f96a7f5d944d78d61ddfd",
   "files": [
     {
       "file": "bybit-QQQUSDT.json",
@@ -92,6 +92,20 @@
         "missing": [
           "2019-10-23",
           "2023-04-06"
+        ],
+        "exceptions": [
+          {
+            "day": "2019-10-23",
+            "kind": "secondary_missing",
+            "approval": "Claude 2026-12-09 under the user's standing rule for minor decisions (PR #97)",
+            "reason": "CNBC and Nasdaq lack it"
+          },
+          {
+            "day": "2023-04-06",
+            "kind": "secondary_missing",
+            "approval": "Claude 2026-12-09 under the user's standing rule for minor decisions (PR #97)",
+            "reason": "CNBC lacks it"
+          }
         ]
       },
       "raw_close_comparison": {
@@ -151,6 +165,26 @@
         "missing": [
           "2019-10-23",
           "2023-04-06"
+        ],
+        "exceptions": [
+          {
+            "day": "2019-10-23",
+            "kind": "secondary_missing",
+            "approval": "Claude 2026-12-09 under the user's standing rule for minor decisions (PR #97)",
+            "reason": "CNBC and Nasdaq lack it"
+          },
+          {
+            "day": "2023-04-06",
+            "kind": "secondary_missing",
+            "approval": "Claude 2026-12-09 under the user's standing rule for minor decisions (PR #97)",
+            "reason": "CNBC lacks it"
+          },
+          {
+            "day": "2004-12-01",
+            "kind": "secondary_rejected",
+            "approval": "Claude 2026-12-09 under the user's standing rule for minor decisions (PR #97)",
+            "reason": "CNBC open < low"
+          }
         ]
       },
       "raw_close_comparison": {
