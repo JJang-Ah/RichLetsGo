@@ -1,0 +1,38 @@
+[
+  {
+    "file": "yahoo-SPY.json",
+    "url": "https://query1.finance.yahoo.com/v8/finance/chart/SPY?period1=1073019600&period2=1793419200&interval=1d&events=div,split",
+    "fetched_at": "2026-12-09T12:46:23+00:00",
+    "sha256": "7ef3de37d9360c6fa258b6207a9e6e10b9f811eb70e0321cbc93ca4c6a83b940"
+  },
+  {
+    "file": "cnbc-SPY.json",
+    "url": "https://ts-api.cnbc.com/harmony/app/bars/SPY/1D/20040102000000/20261031000000/unadjusted/EST5EDT.json",
+    "fetched_at": "2026-12-09T12:46:26+00:00",
+    "sha256": "b88c864922f966587af0feb4a411bf95449bbd9fe34ba9ea50dd614612bdebc0"
+  },
+  {
+    "file": "bybit-SPYUSDT.json",
+    "url": "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=SPYUSDT",
+    "fetched_at": "2026-12-09T12:46:27+00:00",
+    "sha256": "26dde5206edac2e927fee9d0496f8378159af6318684949b16ca27443b428ce7"
+  },
+  {
+    "file": "yahoo-QQQ.json",
+    "url": "https://query1.finance.yahoo.com/v8/finance/chart/QQQ?period1=1073019600&period2=1793419200&interval=1d&events=div,split",
+    "fetched_at": "2026-12-09T12:46:28+00:00",
+    "sha256": "8136b3e8c7f5c7a0fa3a00ce13e715b657eb84501457839e2f6350fdbd02fede"
+  },
+  {
+    "file": "cnbc-QQQ.json",
+    "url": "https://ts-api.cnbc.com/harmony/app/bars/QQQ/1D/20040102000000/20261031000000/unadjusted/EST5EDT.json",
+    "fetched_at": "2026-12-09T12:46:31+00:00",
+    "sha256": "3c24d0f68a70c48a7ca9ebe946356eb1503cbe46cee26f51ffd75dc5c6b13aca"
+  },
+  {
+    "file": "bybit-QQQUSDT.json",
+    "url": "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=QQQUSDT",
+    "fetched_at": "2026-12-09T12:46:32+00:00",
+    "sha256": "b97592b44de5e72d7c4ea8b3f8d6f39971872c03146af5b8476ea3a360ecbed3"
+  }
+]
