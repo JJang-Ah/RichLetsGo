@@ -2,3 +2,5 @@
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# D109 raw source responses are hashed byte-for-byte; never normalize them.
+docs/reports/D109-etf/raw/** -text
