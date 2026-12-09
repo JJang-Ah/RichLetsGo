@@ -15,7 +15,7 @@
   "stage1_data_status": "COMPLETE",
   "frozen": true,
   "freeze_stopped": [],
-  "tool_commit": "ba1ccf09f55b9752872f96a7f5d944d78d61ddfd",
+  "tool_commit": "cc3532e1c7fbb54185c66382fddd8ad3f5473c03",
   "files": [
     {
       "file": "bybit-QQQUSDT.json",
