@@ -1,0 +1,158 @@
+{
+  "decision": "D109",
+  "spec": "docs/tasks/M2-12-d109-index-dip.md",
+  "stage": "a (collection and freeze; no signals or P&L computed)",
+  "range": [
+    "2004-01-02",
+    "2026-10-30"
+  ],
+  "calendar": {
+    "library": "exchange_calendars",
+    "version": "4.13.2",
+    "name": "XNYS",
+    "sessions": 5744
+  },
+  "stage1_data_status": "COMPLETE",
+  "freeze_stopped": [
+    "SPY close mismatch > 1%: ['2009-07-16']"
+  ],
+  "tool_commit": "10c6219be50067fc28a5db4164f0aa83727b97a9",
+  "files": [
+    {
+      "file": "bybit-QQQUSDT.json",
+      "url": "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=QQQUSDT",
+      "fetched_at": "2026-12-09T12:46:32+00:00",
+      "sha256": "b97592b44de5e72d7c4ea8b3f8d6f39971872c03146af5b8476ea3a360ecbed3",
+      "bytes": 1070
+    },
+    {
+      "file": "bybit-SPYUSDT.json",
+      "url": "https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=SPYUSDT",
+      "fetched_at": "2026-12-09T12:46:27+00:00",
+      "sha256": "26dde5206edac2e927fee9d0496f8378159af6318684949b16ca27443b428ce7",
+      "bytes": 1079
+    },
+    {
+      "file": "cnbc-QQQ.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/QQQ/1D/20040102000000/20261031000000/unadjusted/EST5EDT.json",
+      "fetched_at": "2026-12-09T12:46:31+00:00",
+      "sha256": "3c24d0f68a70c48a7ca9ebe946356eb1503cbe46cee26f51ffd75dc5c6b13aca",
+      "bytes": 874569
+    },
+    {
+      "file": "cnbc-SPY.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/SPY/1D/20040102000000/20261031000000/unadjusted/EST5EDT.json",
+      "fetched_at": "2026-12-09T12:46:26+00:00",
+      "sha256": "b88c864922f966587af0feb4a411bf95449bbd9fe34ba9ea50dd614612bdebc0",
+      "bytes": 886030
+    },
+    {
+      "file": "yahoo-QQQ.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/QQQ?period1=1073019600&period2=1793419200&interval=1d&events=div,split",
+      "fetched_at": "2026-12-09T12:46:28+00:00",
+      "sha256": "8136b3e8c7f5c7a0fa3a00ce13e715b657eb84501457839e2f6350fdbd02fede",
+      "bytes": 633690
+    },
+    {
+      "file": "yahoo-SPY.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/SPY?period1=1073019600&period2=1793419200&interval=1d&events=div,split",
+      "fetched_at": "2026-12-09T12:46:23+00:00",
+      "sha256": "7ef3de37d9360c6fa258b6207a9e6e10b9f811eb70e0321cbc93ca4c6a83b940",
+      "bytes": 637219
+    }
+  ],
+  "symbols": {
+    "SPY": {
+      "primary": {
+        "source": "yahoo",
+        "rows": 5744,
+        "dropped_out_of_range": 0,
+        "first": "2004-01-02",
+        "last": "2026-10-30",
+        "rejections": [],
+        "missing": [],
+        "splits_in_range": [],
+        "dividend_events": 92,
+        "close_differs_from_adjclose": true
+      },
+      "secondary": {
+        "source": "cnbc",
+        "rows": 5742,
+        "dropped_out_of_range": 0,
+        "rejections": [],
+        "missing": [
+          "2019-10-23",
+          "2023-04-06"
+        ]
+      },
+      "close_comparison": {
+        "formula": "|C2 - C1| / C1, C1 = primary (Yahoo) close",
+        "tolerance": 0.01,
+        "compared": 5742,
+        "max_relative": 0.011169577734196906,
+        "max_day": "2009-07-16",
+        "over_tolerance": [
+          "2009-07-16"
+        ],
+        "only_primary": [
+          "2019-10-23",
+          "2023-04-06"
+        ],
+        "only_secondary": []
+      },
+      "contract": {
+        "symbol": "SPYUSDT",
+        "status": "Trading",
+        "qtyStep": "0.01",
+        "minOrderQty": "0.01",
+        "tickSize": "0.01"
+      }
+    },
+    "QQQ": {
+      "primary": {
+        "source": "yahoo",
+        "rows": 5744,
+        "dropped_out_of_range": 0,
+        "first": "2004-01-02",
+        "last": "2026-10-30",
+        "rejections": [],
+        "missing": [],
+        "splits_in_range": [],
+        "dividend_events": 89,
+        "close_differs_from_adjclose": true
+      },
+      "secondary": {
+        "source": "cnbc",
+        "rows": 5742,
+        "dropped_out_of_range": 0,
+        "rejections": [
+          "2004-12-01 inconsistent OHLC"
+        ],
+        "missing": [
+          "2019-10-23",
+          "2023-04-06"
+        ]
+      },
+      "close_comparison": {
+        "formula": "|C2 - C1| / C1, C1 = primary (Yahoo) close",
+        "tolerance": 0.01,
+        "compared": 5742,
+        "max_relative": 0.003481743812856922,
+        "max_day": "2008-09-17",
+        "over_tolerance": [],
+        "only_primary": [
+          "2019-10-23",
+          "2023-04-06"
+        ],
+        "only_secondary": []
+      },
+      "contract": {
+        "symbol": "QQQUSDT",
+        "status": "Trading",
+        "qtyStep": "0.01",
+        "minOrderQty": "0.01",
+        "tickSize": "0.01"
+      }
+    }
+  }
+}
