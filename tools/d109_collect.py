@@ -153,7 +153,7 @@ def build() -> None:
         splits = [s for s in yahoo.splits if START <= str(s["day"]) <= END]
         frozen[symbol] = primary
         mine = [e for e in EXCEPTIONS if e.symbol == symbol]
-        stop += freeze_stops(symbol, result, second_result, diff, mine)
+        stop += freeze_stops(symbol, result, second_result, diff, mine, secondary)
         if splits:
             stop.append(f"{symbol} split in range needs the M2-12 2.2 factor step: {splits}")
         if not yahoo.adjusted_differs:

@@ -204,6 +204,7 @@ def stops(primary: list[Bar], secondary: list[Bar], exceptions: list[object]) ->
         check(secondary, SESSIONS),
         compare(primary, secondary),
         exceptions,  # type: ignore[arg-type]
+        secondary,
     )
 
 
@@ -250,3 +251,23 @@ def test_unused_exception_stops() -> None:
     assert any(
         "no longer matches" in s for s in stops(FULL, FULL, [exc(SESSIONS[0], "secondary_missing")])
     )
+
+
+OPEN_BELOW_LOW = bar(SESSIONS[0], 10.0, 11.0, 10.2, 10.5)
+
+
+def test_duplicate_only_on_excepted_day_stops() -> None:
+    second = [bar(SESSIONS[0]), bar(SESSIONS[0])] + FULL[1:]
+    result = stops(FULL, second, [exc(SESSIONS[0], "secondary_rejected")])
+    assert any("second source rejected" in s for s in result)
+    assert any("no longer matches" in s for s in result)
+
+
+def test_approved_violation_plus_duplicate_stops() -> None:
+    second = [OPEN_BELOW_LOW, OPEN_BELOW_LOW] + FULL[1:]
+    assert stops(FULL, second, [exc(SESSIONS[0], "secondary_rejected")]) != []
+
+
+def test_other_violation_on_excepted_day_stops() -> None:
+    second = [bar(SESSIONS[0], 10.0, 10.4, 9.0, 10.5)] + FULL[1:]  # high below close
+    assert stops(FULL, second, [exc(SESSIONS[0], "secondary_rejected")]) != []

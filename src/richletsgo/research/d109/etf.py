@@ -254,10 +254,19 @@ def freeze_stops(
     secondary: Check,
     diff: Comparison,
     exceptions: Sequence[Exception_],
+    secondary_bars: Sequence[Bar],
 ) -> list[str]:
-    """Every reason this symbol must not be frozen (M2-12 2.2, PR #97 review)."""
+    """Every reason this symbol must not be frozen (M2-12 2.2, PR #97 review).
+
+    A "secondary_rejected" exception covers only the approved failure: exactly one second-source
+    row that day, whose open is below its low, with no other violation. Duplicates always stop.
+    """
     allowed_missing = {e.day for e in exceptions if e.kind == "secondary_missing"}
-    allowed_rejected = {e.day for e in exceptions if e.kind == "secondary_rejected"}
+    allowed_rejected = {
+        e.day
+        for e in exceptions
+        if e.kind == "secondary_rejected" and _only_open_below_low(secondary_bars, e.day)
+    }
     stops = []
     if primary.rejections:
         stops.append(f"{symbol} primary rejected: {primary.rejections[:5]}")
@@ -268,7 +277,11 @@ def freeze_stops(
     extra_missing = [d for d in secondary.missing if d not in allowed_missing]
     if extra_missing:
         stops.append(f"{symbol} second source missing without exception: {extra_missing[:5]}")
-    bad = [r for r in secondary.rejections if r.split(" ", 1)[0] not in allowed_rejected]
+    bad = [
+        r
+        for r in secondary.rejections
+        if r.split(" ", 1)[0] not in allowed_rejected or not r.endswith(" inconsistent OHLC")
+    ]
     if bad:
         stops.append(f"{symbol} second source rejected without exception: {bad[:5]}")
     uncompared = [d for d in diff.only_primary if d not in allowed_missing]
@@ -280,9 +293,24 @@ def freeze_stops(
         if (e.kind == "secondary_missing" and e.day not in secondary.missing)
         or (
             e.kind == "secondary_rejected"
-            and not any(r.startswith(e.day + " ") for r in secondary.rejections)
+            and (
+                e.day not in allowed_rejected
+                or [r for r in secondary.rejections if r.startswith(e.day + " ")]
+                != [f"{e.day} inconsistent OHLC"]
+            )
         )
     )
     if unused:
         stops.append(f"{symbol} exception no longer matches the data: {unused}")
     return stops
+
+
+def _only_open_below_low(bars: Sequence[Bar], day: str) -> bool:
+    rows = [b for b in bars if b.day == day]
+    if len(rows) != 1:
+        return False
+    b = rows[0]
+    if not all(_valid(v) for v in (b.open, b.high, b.low, b.close)):
+        return False
+    o, h, lo, c = (float(v) for v in (b.open, b.high, b.low, b.close))  # type: ignore[arg-type]
+    return o < lo and lo <= c and lo <= h and h >= max(o, c)
