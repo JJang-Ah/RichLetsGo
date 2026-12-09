@@ -175,3 +175,47 @@ def compare(primary: Sequence[Bar], secondary: Sequence[Bar]) -> Comparison:
 
 def in_range(bars: Sequence[Bar], start: str = START, end: str = END) -> list[Bar]:
     return [b for b in bars if start <= b.day <= end]
+
+
+@dataclass(frozen=True)
+class Override:
+    """A user-approved single close replacement, decided before any signal was computed."""
+
+    symbol: str
+    day: str
+    expected_primary: float  # the primary close must still be this value, or the override fails
+    approval: str
+
+
+def apply_override(
+    primary: Sequence[Bar], secondary: Sequence[Bar], rule: Override
+) -> tuple[list[Bar], dict[str, object]]:
+    """Replace only the close of one primary bar with the second source's close."""
+    second = {b.day: b for b in secondary}
+    out, record = [], None
+    for bar in primary:
+        if bar.day != rule.day:
+            out.append(bar)
+            continue
+        if bar.close != rule.expected_primary or rule.day not in second:
+            raise ValueError(f"override {rule} no longer matches the raw data")
+        new = second[rule.day].close
+        out.append(Bar(bar.day, bar.open, bar.high, bar.low, new))
+        record = {
+            "symbol": rule.symbol,
+            "day": rule.day,
+            "field": "close",
+            "primary_close": bar.close,
+            "secondary_close": new,
+            "approval": rule.approval,
+        }
+    if record is None:
+        raise ValueError(f"override day {rule.day} not in primary data")
+    return out, record
+
+
+def to_csv(bars: Sequence[Bar]) -> str:
+    """Frozen judgment input: one row per session, float repr kept exactly as parsed."""
+    lines = ["date,open,high,low,close"]
+    lines += [f"{b.day},{b.open!r},{b.high!r},{b.low!r},{b.close!r}" for b in bars]
+    return "\n".join(lines) + "\n"

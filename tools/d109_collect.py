@@ -22,11 +22,15 @@ from richletsgo.research.d109.etf import (
     END,
     START,
     TOLERANCE,
+    Bar,
+    Override,
+    apply_override,
     check,
     compare,
     in_range,
     parse_cnbc,
     parse_yahoo,
+    to_csv,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +43,9 @@ CONTRACTS = {"SPY": "SPYUSDT", "QQQ": "QQQUSDT"}
 AGENT = "Mozilla/5.0 (research data client)"
 # 2004-01-02 00:00 EST and 2026-10-31 00:00 EDT (America/New_York), as Unix seconds.
 YAHOO_P1, YAHOO_P2 = 1073019600, 1793419200
+# The only stop in the first build (SPY 2009-07-16 close 1.117% apart, O/H/L equal; S&P 500
+# +0.86% that day). The user chose the second-source close on 2026-12-09, before any signal.
+OVERRIDES = (Override("SPY", "2009-07-16", 93.11000061035156, "user 2026-12-09 (PR #97)"),)
 
 
 def sources(symbol: str) -> dict[str, str]:
@@ -101,7 +108,10 @@ def build() -> None:
     log = {e["file"]: e for e in json.loads(LOG.read_text(encoding="utf-8"))}
     calendar = xc.get_calendar("XNYS", start=START, end=END)
     sessions = [d.date().isoformat() for d in calendar.sessions_in_range(START, END)]
-    files, symbols, stop = [], {}, []
+    files: list[dict[str, object]] = []
+    symbols: dict[str, dict[str, object]] = {}
+    stop: list[str] = []
+    frozen: dict[str, list[Bar]] = {}
     for name, entry in sorted(log.items()):
         body = (RAW / name).read_bytes()
         if sha256(body) != entry["sha256"]:
@@ -112,8 +122,16 @@ def build() -> None:
         cnbc_all = parse_cnbc((RAW / f"cnbc-{symbol}.json").read_bytes())
         primary, secondary = in_range(yahoo.bars), in_range(cnbc_all)
         result, second_result = check(primary, sessions), check(secondary, sessions)
+        raw_diff = compare(primary, secondary)
+        applied = []
+        for rule in OVERRIDES:
+            if rule.symbol == symbol:
+                primary, record = apply_override(primary, secondary, rule)
+                applied.append(record)
+        result = check(primary, sessions)
         diff = compare(primary, secondary)
         splits = [s for s in yahoo.splits if START <= str(s["day"]) <= END]
+        frozen[symbol] = primary
         if result.rejections:
             stop.append(f"{symbol} primary rejected: {result.rejections[:5]}")
         if diff.over:
@@ -134,6 +152,7 @@ def build() -> None:
                 "splits_in_range": splits,
                 "dividend_events": yahoo.dividends,
                 "close_differs_from_adjclose": yahoo.adjusted_differs,
+                "overrides": applied,
             },
             "secondary": {
                 "source": "cnbc",
@@ -141,6 +160,11 @@ def build() -> None:
                 "dropped_out_of_range": len(cnbc_all) - len(secondary),
                 "rejections": second_result.rejections,
                 "missing": second_result.missing,
+            },
+            "raw_close_comparison": {
+                "max_relative": raw_diff.max_relative,
+                "max_day": raw_diff.max_day,
+                "over_tolerance": raw_diff.over,
             },
             "close_comparison": {
                 "formula": "|C2 - C1| / C1, C1 = primary (Yahoo) close",
@@ -154,7 +178,16 @@ def build() -> None:
             },
             "contract": contract((RAW / f"bybit-{CONTRACTS[symbol]}.json").read_bytes()),
         }
-    missing_any = any(s["primary"]["missing"] for s in symbols.values())
+    if not stop:
+        for symbol in SYMBOLS:
+            text = to_csv(frozen[symbol])
+            (OUT / f"{symbol}.csv").write_text(text, encoding="utf-8", newline="\n")
+            symbols[symbol]["frozen"] = {
+                "file": f"docs/reports/D109-etf/{symbol}.csv",
+                "rows": len(frozen[symbol]),
+                "sha256": sha256(text.encode("utf-8")),
+            }
+    missing_any = any(check(frozen[s], sessions).missing for s in SYMBOLS)
     commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True)
     manifest = {
         "decision": "D109",
@@ -168,6 +201,7 @@ def build() -> None:
             "sessions": len(sessions),
         },
         "stage1_data_status": "INDETERMINATE (missing session)" if missing_any else "COMPLETE",
+        "frozen": not stop,
         "freeze_stopped": stop,
         "tool_commit": commit.strip(),
         "files": files,

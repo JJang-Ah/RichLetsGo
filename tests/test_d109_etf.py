@@ -141,3 +141,28 @@ def test_parse_cnbc() -> None:
 def test_parse_cnbc_refuses_adjusted_series() -> None:
     with pytest.raises(ValueError):
         parse_cnbc(cnbc_raw("ADJUSTED"))
+
+
+def test_override_replaces_only_that_close() -> None:
+    from richletsgo.research.d109.etf import Override, apply_override
+
+    primary = [bar("a", c=10.0), bar("b", c=10.1)]
+    secondary = [bar("a", c=10.0), bar("b", c=10.9)]
+    out, record = apply_override(primary, secondary, Override("X", "b", 10.1, "test"))
+    assert out == [bar("a", c=10.0), bar("b", c=10.9)]
+    assert (record["primary_close"], record["secondary_close"]) == (10.1, 10.9)
+
+
+@pytest.mark.parametrize(("day", "expected"), [("b", 10.2), ("z", 10.1)])
+def test_override_fails_when_raw_no_longer_matches(day: str, expected: float) -> None:
+    from richletsgo.research.d109.etf import Override, apply_override
+
+    with pytest.raises(ValueError):
+        apply_override([bar("b", c=10.1)], [bar("b", c=10.9)], Override("X", day, expected, "t"))
+
+
+def test_csv_keeps_float_repr() -> None:
+    from richletsgo.research.d109.etf import to_csv
+
+    text = to_csv([Bar("2004-01-02", 90.37999725341797, 91.0, 89.0, 90.5)])
+    assert text == "date,open,high,low,close\n2004-01-02,90.37999725341797,91.0,89.0,90.5\n"
