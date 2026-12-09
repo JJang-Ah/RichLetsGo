@@ -148,7 +148,7 @@ def test_override_replaces_only_that_close() -> None:
 
     primary = [bar("a", c=10.0), bar("b", c=10.1)]
     secondary = [bar("a", c=10.0), bar("b", c=10.9)]
-    out, record = apply_override(primary, secondary, Override("X", "b", 10.1, "test"))
+    out, record = apply_override(primary, secondary, Override("X", "b", 10.1, 10.9, "test"))
     assert out == [bar("a", c=10.0), bar("b", c=10.9)]
     assert (record["primary_close"], record["secondary_close"]) == (10.1, 10.9)
 
@@ -158,7 +158,9 @@ def test_override_fails_when_raw_no_longer_matches(day: str, expected: float) ->
     from richletsgo.research.d109.etf import Override, apply_override
 
     with pytest.raises(ValueError):
-        apply_override([bar("b", c=10.1)], [bar("b", c=10.9)], Override("X", day, expected, "t"))
+        apply_override(
+            [bar("b", c=10.1)], [bar("b", c=10.9)], Override("X", day, expected, 10.9, "t")
+        )
 
 
 def test_csv_keeps_float_repr() -> None:
@@ -166,3 +168,85 @@ def test_csv_keeps_float_repr() -> None:
 
     text = to_csv([Bar("2004-01-02", 90.37999725341797, 91.0, 89.0, 90.5)])
     assert text == "date,open,high,low,close\n2004-01-02,90.37999725341797,91.0,89.0,90.5\n"
+
+
+@pytest.mark.parametrize(
+    ("primary", "secondary"),
+    [
+        ([bar("b", c=10.1)], [bar("b", c=10.8)]),  # second-source value changed
+        ([bar("b", c=10.1)], [bar("b", c=10.9), bar("b", c=10.9)]),  # duplicate second row
+        ([bar("b", c=10.1), bar("b", c=10.1)], [bar("b", c=10.9)]),  # duplicate primary row
+    ],
+)
+def test_override_requires_approved_values_and_single_rows(
+    primary: list[Bar], secondary: list[Bar]
+) -> None:
+    from richletsgo.research.d109.etf import Override, apply_override
+
+    with pytest.raises(ValueError):
+        apply_override(primary, secondary, Override("X", "b", 10.1, 10.9, "t"))
+
+
+def test_yahoo_stamp_outside_session_hours_refused() -> None:
+    from richletsgo.research.d109.etf import _session_day
+
+    assert _session_day(1073053800) == "2004-01-02"  # 14:30 UTC
+    with pytest.raises(ValueError):
+        _session_day(1073001600)  # 00:00 UTC
+
+
+def stops(primary: list[Bar], secondary: list[Bar], exceptions: list[object]) -> list[str]:
+    from richletsgo.research.d109.etf import freeze_stops
+
+    return freeze_stops(
+        "X",
+        check(primary, SESSIONS),
+        check(secondary, SESSIONS),
+        compare(primary, secondary),
+        exceptions,  # type: ignore[arg-type]
+    )
+
+
+def exc(day: str, kind: str) -> object:
+    from richletsgo.research.d109.etf import Exception_
+
+    return Exception_("X", day, kind, "t", "t")
+
+
+FULL = [bar(d) for d in SESSIONS]
+
+
+def test_build_freezes_clean_data() -> None:
+    assert stops(FULL, FULL, []) == []
+
+
+def test_secondary_missing_without_exception_stops() -> None:
+    result = stops(FULL, FULL[:2], [])
+    assert any("second source missing" in s for s in result)
+    assert any("closes not compared" in s for s in result)
+
+
+def test_secondary_missing_with_exception_freezes() -> None:
+    assert stops(FULL, FULL[:2], [exc("2004-01-06", "secondary_missing")]) == []
+
+
+def test_empty_secondary_stops() -> None:
+    assert stops(FULL, [], []) != []
+
+
+def test_secondary_rejection_without_exception_stops() -> None:
+    second = [bar(SESSIONS[0], 10.0, 11.0, 10.2, 10.5)] + FULL[1:]
+    assert any("second source rejected" in s for s in stops(FULL, second, []))
+    assert stops(FULL, second, [exc(SESSIONS[0], "secondary_rejected")]) == []
+
+
+def test_primary_missing_or_rejected_stops() -> None:
+    assert any("primary missing" in s for s in stops(FULL[:2], FULL, []))
+    bad = [bar(SESSIONS[0], c=0.0)] + FULL[1:]
+    assert any("primary rejected" in s for s in stops(bad, FULL, []))
+
+
+def test_unused_exception_stops() -> None:
+    assert any(
+        "no longer matches" in s for s in stops(FULL, FULL, [exc(SESSIONS[0], "secondary_missing")])
+    )

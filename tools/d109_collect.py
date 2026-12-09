@@ -23,10 +23,12 @@ from richletsgo.research.d109.etf import (
     START,
     TOLERANCE,
     Bar,
+    Exception_,
     Override,
     apply_override,
     check,
     compare,
+    freeze_stops,
     in_range,
     parse_cnbc,
     parse_yahoo,
@@ -45,7 +47,20 @@ AGENT = "Mozilla/5.0 (research data client)"
 YAHOO_P1, YAHOO_P2 = 1073019600, 1793419200
 # The only stop in the first build (SPY 2009-07-16 close 1.117% apart, O/H/L equal; S&P 500
 # +0.86% that day). The user chose the second-source close on 2026-12-09, before any signal.
-OVERRIDES = (Override("SPY", "2009-07-16", 93.11000061035156, "user 2026-12-09 (PR #97)"),)
+OVERRIDES = (Override("SPY", "2009-07-16", 93.11000061035156, 94.15, "user 2026-12-09 (PR #97)"),)
+# Second-source gaps found in the first build. 2019-10-23: no row in CNBC, and Nasdaq's
+# public history has no row either, so no independent close exists; the primary row passed
+# every rejection rule. 2023-04-06: no row in CNBC. QQQ 2004-12-01: CNBC open 39.226 is below
+# its own low 39.27; the closes agree (39.92). Decided by Claude under the user's 2026-12-09
+# standing rule for minor data decisions, before any signal was computed.
+DELEGATED = "Claude 2026-12-09 under the user's standing rule for minor decisions (PR #97)"
+EXCEPTIONS = (
+    Exception_("SPY", "2019-10-23", "secondary_missing", DELEGATED, "CNBC and Nasdaq lack it"),
+    Exception_("SPY", "2023-04-06", "secondary_missing", DELEGATED, "CNBC lacks it"),
+    Exception_("QQQ", "2019-10-23", "secondary_missing", DELEGATED, "CNBC and Nasdaq lack it"),
+    Exception_("QQQ", "2023-04-06", "secondary_missing", DELEGATED, "CNBC lacks it"),
+    Exception_("QQQ", "2004-12-01", "secondary_rejected", DELEGATED, "CNBC open < low"),
+)
 
 
 def sources(symbol: str) -> dict[str, str]:
@@ -105,7 +120,12 @@ def contract(raw: bytes) -> dict[str, object]:
 def build() -> None:
     import exchange_calendars as xc  # type: ignore[import-untyped]
 
-    log = {e["file"]: e for e in json.loads(LOG.read_text(encoding="utf-8"))}
+    entries = json.loads(LOG.read_text(encoding="utf-8"))
+    names = [e["file"] for e in entries]
+    expected = sorted(name for symbol in SYMBOLS for name in sources(symbol))
+    if sorted(names) != expected:
+        sys.exit(f"fetch log files {sorted(names)} != expected {expected}")
+    log = {e["file"]: e for e in entries}
     calendar = xc.get_calendar("XNYS", start=START, end=END)
     sessions = [d.date().isoformat() for d in calendar.sessions_in_range(START, END)]
     files: list[dict[str, object]] = []
@@ -132,10 +152,8 @@ def build() -> None:
         diff = compare(primary, secondary)
         splits = [s for s in yahoo.splits if START <= str(s["day"]) <= END]
         frozen[symbol] = primary
-        if result.rejections:
-            stop.append(f"{symbol} primary rejected: {result.rejections[:5]}")
-        if diff.over:
-            stop.append(f"{symbol} close mismatch > 1%: {diff.over[:5]}")
+        mine = [e for e in EXCEPTIONS if e.symbol == symbol]
+        stop += freeze_stops(symbol, result, second_result, diff, mine)
         if splits:
             stop.append(f"{symbol} split in range needs the M2-12 2.2 factor step: {splits}")
         if not yahoo.adjusted_differs:
@@ -160,6 +178,10 @@ def build() -> None:
                 "dropped_out_of_range": len(cnbc_all) - len(secondary),
                 "rejections": second_result.rejections,
                 "missing": second_result.missing,
+                "exceptions": [
+                    {"day": e.day, "kind": e.kind, "approval": e.approval, "reason": e.reason}
+                    for e in mine
+                ],
             },
             "raw_close_comparison": {
                 "max_relative": raw_diff.max_relative,

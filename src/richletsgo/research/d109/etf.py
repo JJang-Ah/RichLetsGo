@@ -9,9 +9,7 @@ import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from zoneinfo import ZoneInfo
 
-NEW_YORK = ZoneInfo("America/New_York")
 START, END = "2004-01-02", "2026-10-30"
 TOLERANCE = 0.01  # |C2 - C1| / C1 > 0.01 stops the freeze (M2-12 2.2)
 
@@ -43,13 +41,25 @@ def _number(value: object) -> object:
     return value
 
 
+def _session_day(stamp: int) -> str:
+    """Session date of a Yahoo daily stamp without a timezone database.
+
+    Yahoo stamps daily bars at the 09:30 New York open (13:30 or 14:30 UTC), so the UTC
+    calendar date is the New York date. Anything outside 10:00-23:59 UTC is refused.
+    """
+    moment = datetime.fromtimestamp(stamp, UTC)
+    if not 10 <= moment.hour <= 23:
+        raise ValueError(f"unexpected Yahoo stamp {stamp} ({moment.isoformat()})")
+    return moment.date().isoformat()
+
+
 def parse_yahoo(raw: bytes) -> YahooFile:
     result = json.loads(raw)["chart"]["result"][0]
     quote = result["indicators"]["quote"][0]
     adj = result["indicators"].get("adjclose", [{}])[0].get("adjclose") or []
     bars = []
     for i, stamp in enumerate(result.get("timestamp") or []):
-        day = datetime.fromtimestamp(stamp, UTC).astimezone(NEW_YORK).date().isoformat()
+        day = _session_day(stamp)
         bars.append(
             Bar(day, quote["open"][i], quote["high"][i], quote["low"][i], quote["close"][i])
         )
@@ -57,10 +67,7 @@ def parse_yahoo(raw: bytes) -> YahooFile:
     splits = sorted(
         (
             {
-                "day": datetime.fromtimestamp(int(e["date"]), UTC)
-                .astimezone(NEW_YORK)
-                .date()
-                .isoformat(),
+                "day": _session_day(int(e["date"])),
                 "numerator": e.get("numerator"),
                 "denominator": e.get("denominator"),
             }
@@ -184,22 +191,42 @@ class Override:
     symbol: str
     day: str
     expected_primary: float  # the primary close must still be this value, or the override fails
+    expected_secondary: float  # the approved replacement value; any other value fails
     approval: str
+
+
+@dataclass(frozen=True)
+class Exception_:
+    """A recorded exception to the second-source rules for one symbol and day.
+
+    kind "secondary_missing": the second source has no row; the primary row is used without
+    a close cross-check. kind "secondary_rejected": the second-source row fails a rejection
+    rule; its close is still compared. Anything not listed stops the freeze.
+    """
+
+    symbol: str
+    day: str
+    kind: str
+    approval: str
+    reason: str
 
 
 def apply_override(
     primary: Sequence[Bar], secondary: Sequence[Bar], rule: Override
 ) -> tuple[list[Bar], dict[str, object]]:
     """Replace only the close of one primary bar with the second source's close."""
-    second = {b.day: b for b in secondary}
+    firsts = [b for b in primary if b.day == rule.day]
+    seconds = [b for b in secondary if b.day == rule.day]
+    if len(firsts) != 1 or len(seconds) != 1:
+        raise ValueError(f"override {rule}: need exactly one row per source on that day")
+    if firsts[0].close != rule.expected_primary or seconds[0].close != rule.expected_secondary:
+        raise ValueError(f"override {rule} no longer matches the raw data")
+    new = seconds[0].close
     out, record = [], None
     for bar in primary:
         if bar.day != rule.day:
             out.append(bar)
             continue
-        if bar.close != rule.expected_primary or rule.day not in second:
-            raise ValueError(f"override {rule} no longer matches the raw data")
-        new = second[rule.day].close
         out.append(Bar(bar.day, bar.open, bar.high, bar.low, new))
         record = {
             "symbol": rule.symbol,
@@ -219,3 +246,43 @@ def to_csv(bars: Sequence[Bar]) -> str:
     lines = ["date,open,high,low,close"]
     lines += [f"{b.day},{b.open!r},{b.high!r},{b.low!r},{b.close!r}" for b in bars]
     return "\n".join(lines) + "\n"
+
+
+def freeze_stops(
+    symbol: str,
+    primary: Check,
+    secondary: Check,
+    diff: Comparison,
+    exceptions: Sequence[Exception_],
+) -> list[str]:
+    """Every reason this symbol must not be frozen (M2-12 2.2, PR #97 review)."""
+    allowed_missing = {e.day for e in exceptions if e.kind == "secondary_missing"}
+    allowed_rejected = {e.day for e in exceptions if e.kind == "secondary_rejected"}
+    stops = []
+    if primary.rejections:
+        stops.append(f"{symbol} primary rejected: {primary.rejections[:5]}")
+    if primary.missing:
+        stops.append(f"{symbol} primary missing sessions: {primary.missing[:5]}")
+    if diff.over:
+        stops.append(f"{symbol} close mismatch > 1%: {diff.over[:5]}")
+    extra_missing = [d for d in secondary.missing if d not in allowed_missing]
+    if extra_missing:
+        stops.append(f"{symbol} second source missing without exception: {extra_missing[:5]}")
+    bad = [r for r in secondary.rejections if r.split(" ", 1)[0] not in allowed_rejected]
+    if bad:
+        stops.append(f"{symbol} second source rejected without exception: {bad[:5]}")
+    uncompared = [d for d in diff.only_primary if d not in allowed_missing]
+    if uncompared or diff.only_secondary:
+        stops.append(f"{symbol} closes not compared: {(uncompared + diff.only_secondary)[:5]}")
+    unused = sorted(
+        e.day
+        for e in exceptions
+        if (e.kind == "secondary_missing" and e.day not in secondary.missing)
+        or (
+            e.kind == "secondary_rejected"
+            and not any(r.startswith(e.day + " ") for r in secondary.rejections)
+        )
+    )
+    if unused:
+        stops.append(f"{symbol} exception no longer matches the data: {unused}")
+    return stops
