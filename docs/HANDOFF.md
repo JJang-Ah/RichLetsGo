@@ -1120,3 +1120,8 @@
 - PR #97 Codex P2 2건·P3 반영: 2차 결측·거절은 명시 예외(2019-10-23·2023-04-06 결측, QQQ 2004-12-01 거절)만 허용, 교체는 1·2차 값 모두 고정, fetch log 여섯 파일 일치, CI tzdata 의존 제거. CSV 해시 그대로.
 - PR #97 Codex 재검토 P2 반영: QQQ 2004-12-01 예외는 그날 2차 행이 하나이고 시가<저가 외 위반이 없을 때만 적용, 중복은 항상 차단.
 - 다음: Codex가 PR #97 재검토. 연구 도구(5b)는 PR #98로 병합(609e3bc). 사전 등록은 PR #97 병합 뒤 Codex.
+
+### D109 · 1단계 사전 등록 (§5c)
+
+- #97·#98 병합본 C=346988c 기준으로 [등록 JSON](reports/D109-study-preregistration.json)과 [1회 실행 절차](reports/D109-study-run-procedure.md)를 게시했다. manifest SHA-256은 0ba82baefb9a25e0fcccecba4e16afcf41559ebdbc8ddb59a7ceec584403c86e다. C의 명세와 동결 CSV 두 개의 해시를 확인했다.
+- 실제 신호·손익은 미계산이다. Claude가 이 등록을 검토·병합하면 §5d의 단일 캠페인에서 1회 판정한다. 기술용 평균 보유일의 장중 손절일 계산도 절차에 명시했다.
