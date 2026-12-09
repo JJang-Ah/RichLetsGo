@@ -13,10 +13,9 @@
     "sessions": 5744
   },
   "stage1_data_status": "COMPLETE",
-  "freeze_stopped": [
-    "SPY close mismatch > 1%: ['2009-07-16']"
-  ],
-  "tool_commit": "10c6219be50067fc28a5db4164f0aa83727b97a9",
+  "frozen": true,
+  "freeze_stopped": [],
+  "tool_commit": "91b8fe9b0207e365c427bd8a93af798bcd90c1ed",
   "files": [
     {
       "file": "bybit-QQQUSDT.json",
@@ -73,7 +72,17 @@
         "missing": [],
         "splits_in_range": [],
         "dividend_events": 92,
-        "close_differs_from_adjclose": true
+        "close_differs_from_adjclose": true,
+        "overrides": [
+          {
+            "symbol": "SPY",
+            "day": "2009-07-16",
+            "field": "close",
+            "primary_close": 93.11000061035156,
+            "secondary_close": 94.15,
+            "approval": "user 2026-12-09 (PR #97)"
+          }
+        ]
       },
       "secondary": {
         "source": "cnbc",
@@ -85,15 +94,20 @@
           "2023-04-06"
         ]
       },
-      "close_comparison": {
-        "formula": "|C2 - C1| / C1, C1 = primary (Yahoo) close",
-        "tolerance": 0.01,
-        "compared": 5742,
+      "raw_close_comparison": {
         "max_relative": 0.011169577734196906,
         "max_day": "2009-07-16",
         "over_tolerance": [
           "2009-07-16"
-        ],
+        ]
+      },
+      "close_comparison": {
+        "formula": "|C2 - C1| / C1, C1 = primary (Yahoo) close",
+        "tolerance": 0.01,
+        "compared": 5742,
+        "max_relative": 0.004124553330429764,
+        "max_day": "2010-11-26",
+        "over_tolerance": [],
         "only_primary": [
           "2019-10-23",
           "2023-04-06"
@@ -106,6 +120,11 @@
         "qtyStep": "0.01",
         "minOrderQty": "0.01",
         "tickSize": "0.01"
+      },
+      "frozen": {
+        "file": "docs/reports/D109-etf/SPY.csv",
+        "rows": 5744,
+        "sha256": "c396f46c7c0aa13cd3fef6a3f72cd5748a179acbc559d491750e498159ffdf6b"
       }
     },
     "QQQ": {
@@ -119,7 +138,8 @@
         "missing": [],
         "splits_in_range": [],
         "dividend_events": 89,
-        "close_differs_from_adjclose": true
+        "close_differs_from_adjclose": true,
+        "overrides": []
       },
       "secondary": {
         "source": "cnbc",
@@ -132,6 +152,11 @@
           "2019-10-23",
           "2023-04-06"
         ]
+      },
+      "raw_close_comparison": {
+        "max_relative": 0.003481743812856922,
+        "max_day": "2008-09-17",
+        "over_tolerance": []
       },
       "close_comparison": {
         "formula": "|C2 - C1| / C1, C1 = primary (Yahoo) close",
@@ -152,6 +177,11 @@
         "qtyStep": "0.01",
         "minOrderQty": "0.01",
         "tickSize": "0.01"
+      },
+      "frozen": {
+        "file": "docs/reports/D109-etf/QQQ.csv",
+        "rows": 5744,
+        "sha256": "122dba56a8e26fa6b959cd1440fa38bdc4e333c796f5116e5add067bd126f239"
       }
     }
   }
