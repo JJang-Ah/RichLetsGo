@@ -1,0 +1,389 @@
+{
+  "idle": {
+    "trials": [
+      {
+        "roles": [
+          "Trader",
+          "Watchdog"
+        ],
+        "ready_s": 16.79730870000003,
+        "host": {
+          "total_mib": 32502.27734375,
+          "available_mib": 17785.17578125,
+          "process_count": 7,
+          "cores": 12
+        },
+        "end": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18070.828125,
+          "process_count": 7,
+          "cores": 12
+        },
+        "other_processes_both_samples": 4,
+        "os": "Windows-11-10.0.26300-SP0",
+        "python": "3.14.3",
+        "checks": [
+          10,
+          30,
+          59,
+          59,
+          0
+        ],
+        "summary": {
+          "core_pct": 10.502622525250837,
+          "pc_pct": 0.8752185437709031,
+          "ws_p95": 164.55859375,
+          "ws_max": 171.58984375,
+          "private_p95": 125.53515625,
+          "private_max": 131.421875
+        },
+        "per_role": {
+          "Trader": {
+            "core_pct": 10.429705731125615,
+            "pc_pct": 0.869142144260468,
+            "ws_p95": 113.00390625,
+            "ws_max": 120.03515625,
+            "private_p95": 93.35546875,
+            "private_max": 99.2421875
+          },
+          "Watchdog": {
+            "core_pct": 0.07291679412522277,
+            "pc_pct": 0.006076399510435231,
+            "ws_p95": 51.59765625,
+            "ws_max": 51.59765625,
+            "private_p95": 32.25,
+            "private_max": 32.25
+          }
+        }
+      },
+      {
+        "roles": [
+          "Trader",
+          "Watchdog"
+        ],
+        "ready_s": 16.793541099999857,
+        "host": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18249.51171875,
+          "process_count": 7,
+          "cores": 12
+        },
+        "end": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18163.14453125,
+          "process_count": 7,
+          "cores": 12
+        },
+        "other_processes_both_samples": 4,
+        "os": "Windows-11-10.0.26300-SP0",
+        "python": "3.14.3",
+        "checks": [
+          10,
+          30,
+          60,
+          60,
+          0
+        ],
+        "summary": {
+          "core_pct": 10.140627802193485,
+          "pc_pct": 0.8450523168494571,
+          "ws_p95": 161.1640625,
+          "ws_max": 167.4765625,
+          "private_p95": 120.828125,
+          "private_max": 127.328125
+        },
+        "per_role": {
+          "Trader": {
+            "core_pct": 10.083336119695216,
+            "pc_pct": 0.8402780099746013,
+            "ws_p95": 109.22265625,
+            "ws_max": 115.53515625,
+            "private_p95": 88.30078125,
+            "private_max": 94.80078125
+          },
+          "Watchdog": {
+            "core_pct": 0.05729168249826827,
+            "pc_pct": 0.0047743068748556895,
+            "ws_p95": 51.984375,
+            "ws_max": 51.984375,
+            "private_p95": 32.59765625,
+            "private_max": 32.59765625
+          }
+        }
+      },
+      {
+        "roles": [
+          "Trader",
+          "Watchdog"
+        ],
+        "ready_s": 16.793317700000443,
+        "host": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18155.0859375,
+          "process_count": 7,
+          "cores": 12
+        },
+        "end": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18168.69140625,
+          "process_count": 7,
+          "cores": 12
+        },
+        "other_processes_both_samples": 4,
+        "os": "Windows-11-10.0.26300-SP0",
+        "python": "3.14.3",
+        "checks": [
+          10,
+          30,
+          60,
+          60,
+          0
+        ],
+        "summary": {
+          "core_pct": 10.04948974710445,
+          "pc_pct": 0.8374574789253709,
+          "ws_p95": 160.58203125,
+          "ws_max": 166.359375,
+          "private_p95": 120.84765625,
+          "private_max": 126.59765625
+        },
+        "per_role": {
+          "Trader": {
+            "core_pct": 9.973968834260184,
+            "pc_pct": 0.831164069521682,
+            "ws_p95": 108.7578125,
+            "ws_max": 114.53515625,
+            "private_p95": 88.29296875,
+            "private_max": 94.04296875
+          },
+          "Watchdog": {
+            "core_pct": 0.0755209128442677,
+            "pc_pct": 0.006293409403688975,
+            "ws_p95": 51.8671875,
+            "ws_max": 51.8671875,
+            "private_p95": 32.625,
+            "private_max": 32.625
+          }
+        }
+      }
+    ],
+    "worst": {
+      "core_pct": 10.502622525250837,
+      "pc_pct": 0.8752185437709031,
+      "ws_p95": 164.55859375,
+      "ws_max": 171.58984375,
+      "private_p95": 125.53515625,
+      "private_max": 131.421875
+    },
+    "ws_ok": false,
+    "private_ok": false,
+    "pc_ok": true
+  },
+  "screen": {
+    "trials": [
+      {
+        "roles": [
+          "Trader",
+          "Watchdog",
+          "Dashboard"
+        ],
+        "ready_s": 16.63762620000034,
+        "host": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18015.60546875,
+          "process_count": 8,
+          "cores": 12
+        },
+        "end": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18072.19921875,
+          "process_count": 8,
+          "cores": 12
+        },
+        "other_processes_both_samples": 4,
+        "os": "Windows-11-10.0.26300-SP0",
+        "python": "3.14.3",
+        "checks": [
+          10,
+          30,
+          60,
+          60,
+          0
+        ],
+        "summary": {
+          "core_pct": 10.325885984197424,
+          "pc_pct": 0.8604904986831187,
+          "ws_p95": 243.3515625,
+          "ws_max": 248.73828125,
+          "private_p95": 182.42578125,
+          "private_max": 187.54296875
+        },
+        "per_role": {
+          "Trader": {
+            "core_pct": 9.974311051570272,
+            "pc_pct": 0.831192587630856,
+            "ws_p95": 109.421875,
+            "ws_max": 115.98046875,
+            "private_p95": 88.43359375,
+            "private_max": 94.98046875
+          },
+          "Watchdog": {
+            "core_pct": 0.07291924528563123,
+            "pc_pct": 0.006076603773802603,
+            "ws_p95": 51.80078125,
+            "ws_max": 51.80078125,
+            "private_p95": 32.58203125,
+            "private_max": 32.58203125
+          },
+          "Dashboard": {
+            "core_pct": 0.27865568734151935,
+            "pc_pct": 0.023221307278459946,
+            "ws_p95": 82.921875,
+            "ws_max": 83.05859375,
+            "private_p95": 61.859375,
+            "private_max": 61.9453125
+          }
+        }
+      },
+      {
+        "roles": [
+          "Trader",
+          "Watchdog",
+          "Dashboard"
+        ],
+        "ready_s": 17.115454000000682,
+        "host": {
+          "total_mib": 32502.27734375,
+          "available_mib": 17848.4609375,
+          "process_count": 8,
+          "cores": 12
+        },
+        "end": {
+          "total_mib": 32502.27734375,
+          "available_mib": 17969.83984375,
+          "process_count": 8,
+          "cores": 12
+        },
+        "other_processes_both_samples": 4,
+        "os": "Windows-11-10.0.26300-SP0",
+        "python": "3.14.3",
+        "checks": [
+          10,
+          30,
+          59,
+          59,
+          0
+        ],
+        "summary": {
+          "core_pct": 10.239739682211908,
+          "pc_pct": 0.8533116401843257,
+          "ws_p95": 243.19921875,
+          "ws_max": 248.296875,
+          "private_p95": 181.9140625,
+          "private_max": 187.41796875
+        },
+        "per_role": {
+          "Trader": {
+            "core_pct": 10.052236819261946,
+            "pc_pct": 0.8376864016051622,
+            "ws_p95": 109.68359375,
+            "ws_max": 115.890625,
+            "private_p95": 88.64453125,
+            "private_max": 95.36328125
+          },
+          "Watchdog": {
+            "core_pct": 0.052084128597212155,
+            "pc_pct": 0.00434034404976768,
+            "ws_p95": 51.71484375,
+            "ws_max": 51.71484375,
+            "private_p95": 32.30078125,
+            "private_max": 32.30078125
+          },
+          "Dashboard": {
+            "core_pct": 0.1354187343527516,
+            "pc_pct": 0.011284894529395966,
+            "ws_p95": 82.66015625,
+            "ws_max": 82.859375,
+            "private_p95": 61.546875,
+            "private_max": 61.71875
+          }
+        }
+      },
+      {
+        "roles": [
+          "Trader",
+          "Watchdog",
+          "Dashboard"
+        ],
+        "ready_s": 17.140959999998813,
+        "host": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18133.8125,
+          "process_count": 8,
+          "cores": 12
+        },
+        "end": {
+          "total_mib": 32502.27734375,
+          "available_mib": 18057.70703125,
+          "process_count": 8,
+          "cores": 12
+        },
+        "other_processes_both_samples": 4,
+        "os": "Windows-11-10.0.26300-SP0",
+        "python": "3.14.3",
+        "checks": [
+          10,
+          30,
+          59,
+          59,
+          0
+        ],
+        "summary": {
+          "core_pct": 10.375168852414701,
+          "pc_pct": 0.8645974043678918,
+          "ws_p95": 247.36328125,
+          "ws_max": 253.6875,
+          "private_p95": 186.5,
+          "private_max": 192.3046875
+        },
+        "per_role": {
+          "Trader": {
+            "core_pct": 10.114747947484613,
+            "pc_pct": 0.8428956622903844,
+            "ws_p95": 113.78515625,
+            "ws_max": 121.35546875,
+            "private_p95": 93.3203125,
+            "private_max": 100.1171875
+          },
+          "Watchdog": {
+            "core_pct": 0.07812627147902636,
+            "pc_pct": 0.006510522623252197,
+            "ws_p95": 51.82421875,
+            "ws_max": 51.82421875,
+            "private_p95": 32.51171875,
+            "private_max": 32.51171875
+          },
+          "Dashboard": {
+            "core_pct": 0.1822946334510615,
+            "pc_pct": 0.015191219454255125,
+            "ws_p95": 82.53125,
+            "ws_max": 82.734375,
+            "private_p95": 61.5546875,
+            "private_max": 61.7265625
+          }
+        }
+      }
+    ],
+    "worst": {
+      "core_pct": 10.375168852414701,
+      "pc_pct": 0.8645974043678918,
+      "ws_p95": 247.36328125,
+      "ws_max": 253.6875,
+      "private_p95": 186.5,
+      "private_max": 192.3046875
+    },
+    "ws_ok": false,
+    "private_ok": true,
+    "pc_ok": null
+  }
+}
