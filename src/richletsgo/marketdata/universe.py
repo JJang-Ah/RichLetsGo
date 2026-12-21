@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from richletsgo.backtest.codec import digest, encode
+from richletsgo.canonical import digest, encode
 from richletsgo.domain.clock import require_utc
 
 from .bybit_public import BybitPublicClient, RetryPolicy, Transport, UrllibTransport

@@ -4,7 +4,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from richletsgo.config import integer, text
+from richletsgo.config_fields import integer, text
 from richletsgo.storage.paths import local_database_path
 
 

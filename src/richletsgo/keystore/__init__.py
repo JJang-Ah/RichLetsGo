@@ -7,8 +7,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
-from richletsgo.domain.clock import require_utc
-
 
 class CredentialError(RuntimeError):
     pass
@@ -39,6 +37,8 @@ class ApiCredential:
     created_at: datetime
 
     def __post_init__(self) -> None:
+        from richletsgo.domain.clock import require_utc
+
         require_utc(self.created_at)
 
 
