@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
+from itertools import batched
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TypeVar
@@ -645,6 +646,29 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
 
     async def commit(self) -> None:
         await self._finish(allow_empty_rollback=False)
+
+    async def archived_outbox_keys(self, keys: tuple[str, ...]) -> frozenset[str]:
+        # Only membership is needed. Read on the existing transaction's worker
+        # so an archived receipt is neither decoded nor staged as a new write.
+        _ = self.state
+
+        def lookup() -> frozenset[str]:
+            assert self._connection is not None
+            found: set[str] = set()
+            for batch in batched(keys, 500):
+                parameters = (self.database.account_id, *(encode(key) for key in batch))
+                marks = ",".join("?" for _ in batch)
+                for (key,) in self._connection.execute(
+                    f"SELECT key FROM recovery_archive WHERE account_id=? AND key IN ({marks})",
+                    parameters,
+                ):
+                    found.add(decode(key))
+            return frozenset(found)
+
+        try:
+            return await self.database._submit(lookup)
+        except sqlite3.Error as error:
+            raise _storage_error(error) from error
 
     async def commit_if_changed(self) -> None:
         await self._finish(allow_empty_rollback=True)

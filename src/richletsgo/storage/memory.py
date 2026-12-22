@@ -476,6 +476,9 @@ class InMemoryUnitOfWork:
         self.database._state = merged
         self._working = None
 
+    async def archived_outbox_keys(self, keys: tuple[str, ...]) -> frozenset[str]:
+        return frozenset(key for key in keys if key in self.state.recovery_archive)
+
     async def commit_if_changed(self) -> None:
         # Memory has no durable transaction markers or fsync.
         await self.commit()
