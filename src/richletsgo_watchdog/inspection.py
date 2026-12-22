@@ -25,8 +25,12 @@ def describe(value: dict[str, Any], environment: str) -> str:
     try:
         if value["environment"] != environment or value["alive"] is not True:
             return unknown
-        sync, ready, ws = (value[k] for k in ("synchronized", "ready", "private_ws"))
-        if any(type(b) is not bool for b in (sync, ready, ws)) or (ready and not (sync and ws)):
+        sync, ready, private, public, opened = (
+            value[k] for k in ("synchronized", "ready", "private_ws", "public_ws", "entry_open")
+        )
+        if any(type(b) is not bool for b in (sync, ready, private, public, opened)):
+            return unknown
+        if (ready and not (sync and private)) or (opened and not (ready and public)):
             return unknown
         kinds, details = value["pauses"], value["pause_details"]
         if not isinstance(kinds, list) or not isinstance(details, list):
@@ -39,9 +43,16 @@ def describe(value: dict[str, Any], environment: str) -> str:
             global_stop |= not detail["scoped"]
             reason = WORDS.get(detail["reason"])
             reasons.append(KINDS[kind] + (f" ({reason})" if reason else ""))
-        entry = "차단" if global_stop or not ready else ("일부 제한" if kinds else "가능")
+        entry = "차단" if global_stop or not opened else ("일부 제한" if kinds else "가능")
+        if not public:
+            reasons.append("공개 시세 연결 대기")
+        if not private:
+            reasons.append("계좌 연결 대기")
+        if not reasons and not opened:
+            reasons.append("진입 준비 중" if not ready else "저장 결과 확인 대기")
         return (
-            f"동기화 {'완료' if sync else '대기'} · 실시간 연결 {'정상' if ws else '끊김'}"
+            f"동기화 {'완료' if sync else '대기'} · 공개 시세 {'정상' if public else '끊김'}"
+            f" · 계좌 연결 {'정상' if private else '끊김'}"
             f" · 신규 진입 {entry} · 정지 사유 {', '.join(reasons) or '없음'}"
         )
     except (ValueError, TypeError, KeyError):

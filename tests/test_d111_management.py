@@ -4,7 +4,6 @@ import asyncio
 import json
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -37,9 +36,16 @@ def test_status_does_not_equate_ready_with_entry():
     )
 
     def snapshot():
-        return dict(Trader.health(trader), environment="demo")
+        return dict(Trader.health(trader), environment="demo", public_ws=True, entry_open=True)
 
     assert "진입 가능" in inspection.describe(snapshot(), "demo")
+    waiting = dict(snapshot(), ready=False, entry_open=False)
+    assert "진입 준비 중" in inspection.describe(waiting, "demo")
+    for key in ("public_ws", "entry_open"):
+        old = snapshot()
+        del old[key]
+        assert "진입 미확인" in inspection.describe(old, "demo")
+        assert "진입 미확인" in inspection.describe(dict(old, **{key: 1}), "demo")
     active.append(pause)
     result = inspection.describe(snapshot(), "demo")
     assert "동기화 완료" in result and "진입 차단" in result and "수동 정지" in result
@@ -55,6 +61,45 @@ def test_status_does_not_equate_ready_with_entry():
         dict(snapshot(), alive=False),
     ):
         assert "진입 미확인" in inspection.describe(bad, "demo")
+
+
+def test_public_disconnect_survives_successful_reconciliation(tmp_path):
+    from datetime import timedelta
+
+    from test_m304_trader import SYMBOLS, candle, runtime
+
+    from richletsgo.app import watchdog_state
+    from richletsgo.marketdata.models import Interval
+
+    async def run():
+        _, clock, trader, _, sync, _ = await runtime(tmp_path)
+        database = SimpleNamespace(entry_paused=False)
+        public = True
+        trader.gate.entry_ready = lambda: trader.can_enter() and public and sync.gateway.connected
+
+        def status():
+            state = watchdog_state(trader, database, public)
+            return inspection.describe(dict(state, environment="demo"), "demo")
+
+        assert await trader.boot()
+        for interval in (Interval.HOUR, Interval.DAY):
+            for symbol in SYMBOLS:
+                await trader.accept(candle(symbol, interval))
+        await trader.process_next()
+        assert "진입 가능" in status()
+        public = trader.ready = False
+        assert "진입 차단" in status()
+        clock.advance(timedelta(minutes=1))
+        await trader.maintenance()
+        assert trader.health()["ready"] and not trader.gate.entry_ready()
+        assert "공개 시세 끊김" in status() and "진입 차단" in status()
+        public = True
+        database.entry_paused = True
+        assert trader.gate.entry_ready() and "진입 차단" in status()
+        database.entry_paused = False
+        assert "진입 가능" in status()
+
+    asyncio.run(run())
 
 
 def test_inspection_and_dashboard_manual_stop(tmp_path, monkeypatch):
@@ -109,7 +154,7 @@ def test_inspection_and_dashboard_manual_stop(tmp_path, monkeypatch):
 @pytest.mark.skipif(not shutil.which("pwsh"), reason="PowerShell 7 required")
 def test_windows_mock_service_manager(tmp_path):
     subprocess.run(
-        ["pwsh", "-NoProfile", "-File", "tests/d111-management.ps1", str(tmp_path), sys.executable],
+        ["pwsh", "-NoProfile", "-File", "tests/d111-management.ps1", str(tmp_path)],
         check=True,
         timeout=45,
     )

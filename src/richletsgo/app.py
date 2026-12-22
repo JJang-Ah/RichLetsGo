@@ -70,6 +70,16 @@ def loop_policy(path: Path) -> LoopPolicy:
     return LoopPolicy(*(timedelta(seconds=row[k]) for k in names))
 
 
+def watchdog_state(trader: Trader, database: SqliteDatabase, public_ready: bool) -> dict[str, Any]:
+    # Keep ready for Watchdog's existing grace/alert rules. Order admission also
+    # depends on the public stream and unresolved storage outcomes.
+    return {
+        **trader.health(),
+        "public_ws": public_ready,
+        "entry_open": trader.gate.entry_ready() and not database.entry_paused,
+    }
+
+
 async def serve(config: AppConfig, policy: LoopPolicy, account_id: str, keys: KeyStore) -> None:
     if config.environment is not Environment.DEMO or config.ai_mode != "disabled":
         raise ValueError("M3 Trader only supports demo with AI disabled")
@@ -230,7 +240,7 @@ async def serve(config: AppConfig, policy: LoopPolicy, account_id: str, keys: Ke
 
         def watchdog() -> dict[str, Any]:
             return {
-                **trader.health(),
+                **watchdog_state(trader, database, public_ready),
                 "environment": config.environment.value,
                 "last_commit": database.last_commit_at.isoformat()
                 if database.last_commit_at

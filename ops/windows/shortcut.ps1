@@ -31,6 +31,7 @@ if ($Remove) {
 if ((Test-Path -LiteralPath $Link) -or (Test-Path -LiteralPath $record)) {
     throw '기존 바로가기나 기록을 덮어쓰지 않습니다.'
 }
+$target = Get-ShortcutShell $PSHOME $env:LOCALAPPDATA
 $plan = @{
     Link = $Link
     Python = (Resolve-Path -LiteralPath $Python).Path
@@ -48,7 +49,7 @@ foreach ($role in $ServiceRoles) {
 }
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($Link)
-$shortcut.TargetPath = Join-Path $PSHOME 'pwsh.exe'
+$shortcut.TargetPath = $target
 $shortcut.WorkingDirectory = $PSScriptRoot
 $shortcut.Arguments = '-NoProfile -File "' + $PSScriptRoot + '\status.ps1" -Record "' + $record + '"'
 $shortcut.Description = "RichLetsGo $Environment 상태 확인"

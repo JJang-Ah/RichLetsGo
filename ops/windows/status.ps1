@@ -41,7 +41,10 @@ try {
                     $report.paths | ForEach-Object { Write-Host $_ }
                 }
             }
-        } catch { Write-Warning '요청 중단. 서비스 상태·설정·재시작 제한·권한을 확인하세요. 자동 재시도하지 않습니다.' }
+        } catch [System.Management.Automation.RuntimeException] {
+            if ($_.Exception.WasThrownFromThrowStatement) { Write-Warning $_.Exception.Message }
+            else { Write-Warning '서비스 요청 실패. 등록 상태와 권한을 확인하세요.' }
+        } catch { Write-Warning '서비스 요청 실패. 등록 상태와 권한을 확인하세요.' }
     }
 } catch {
     Write-Warning '상태 미확인. 환경·설정 변경·운영 패키지와 바로가기 기록을 확인하세요.'

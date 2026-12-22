@@ -1,10 +1,13 @@
-param($Folder, $Python)
+param($Folder)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/../ops/windows/roles.ps1"
 . "$PSScriptRoot/../ops/windows/management.ps1"
 function Assert-Result($Value) { if (!$Value) { throw "Assertion failed at $($MyInvocation.ScriptLineNumber)" } }
-function Assert-Rejected([scriptblock]$Call) {
-    try { & $Call } catch { return }
+function Assert-Rejected([scriptblock]$Call, [string]$Reason='*') {
+    try { & $Call } catch {
+        if ($_.Exception.Message -notlike $Reason) { throw }
+        return
+    }
     throw "Expected refusal at $($MyInvocation.ScriptLineNumber)"
 }
 foreach ($file in Get-ChildItem "$PSScriptRoot/../ops/windows/*.ps1") {
@@ -12,6 +15,17 @@ foreach ($file in Get-ChildItem "$PSScriptRoot/../ops/windows/*.ps1") {
     $null = [Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$null,[ref]$errors)
     Assert-Result (!$errors)
 }
+$store = Join-Path $Folder 'WindowsApps\Microsoft.PowerShell_7.7.1.0_x64'
+$aliasPath = Join-Path $Folder 'Microsoft\WindowsApps\pwsh.exe'
+Assert-Rejected { Get-ShortcutShell $store $Folder } '*별칭*'
+New-Item -ItemType File -Path $aliasPath -Force | Out-Null
+Assert-Result ((Get-ShortcutShell $store $Folder) -eq $aliasPath)
+Assert-Result ((Get-ShortcutShell $Folder $Folder) -eq (Join-Path $Folder 'pwsh.exe'))
+$config = Join-Path $Folder 'Settings Demo.toml'
+$expected = '-m richletsgo_watchdog.service Trader --config "' + $config + '" --account TestId'
+Assert-Result (Test-ServiceArguments ($expected.Replace($config, $config.ToUpperInvariant())) $expected $config)
+Assert-Result (!(Test-ServiceArguments ($expected.Replace('TestId','testid')) $expected $config))
+Assert-Result (!(Test-ServiceArguments ($expected.Replace('Demo','Live')) $expected $config))
 $deploy = Join-Path $Folder 'missing'
 Assert-Result (((Get-InstallationRoles $deploy 'must not run') -join ',') -eq 'Trader,Watchdog')
 $stub = Join-Path $Folder 'python.ps1'
@@ -37,7 +51,7 @@ $item = @{blocked=$false; missing=@()}
 function Read-Inspection { return @{roles=@{Trader=$item;Dashboard=$item};dashboard=9999} }
 function Read-ServiceRecord { return $record }
 function Read-Host { return $answer }
-function Assert-ProtectedPath { if (!$protected) {throw 'untrusted'} }
+function Assert-ProtectedPath($Path) { if (!$protected -or $Path -eq $unsafe) {throw 'untrusted'} }
 function Start-Process { param($FilePath,$ArgumentList,$Verb,$WindowStyle,[switch]$PassThru,[switch]$Wait) $global:calls += "$FilePath $ArgumentList $Verb"; throw 'UAC cancelled' }
 $answer = 'N'
 Invoke-Selection $plan Trader start
@@ -71,14 +85,22 @@ Invoke-Selection $plan Dashboard stop
 Assert-Result (($global:calls -join ',') -eq 'start RichLetsGo-Trader,stop RichLetsGo-Dashboard')
 $record.Status = 'Stopped'
 $global:code = 5
-$plan.Python = $Python; $protected = $false
-Assert-Rejected { Invoke-Selection $plan Trader start }
+$plan.Python = Join-Path $Folder 'Scripts\python.exe'
+$plan.Nssm = Join-Path $Folder 'nssm.exe'
+$protected = $false
+Assert-Rejected { Invoke-Selection $plan Trader start } '*서비스 관리 창*'
 Assert-Result ($global:calls.Count -eq 3)
 $protected = $true
-$plan.Python = $Python
-Assert-Rejected { Invoke-Selection $plan Trader start }
-Assert-Result ($global:calls.Count -eq 5 -and $global:calls[-1] -like '*start RichLetsGo-Trader*RunAs*')
+$cfg = Join-Path $Folder 'pyvenv.cfg'
+$baseDir = Join-Path $Folder 'Base Python'
+Set-Content -LiteralPath $cfg -Value "home = $baseDir"
+$unsafe = Join-Path $baseDir 'python.exe'
+Assert-Rejected { Invoke-Selection $plan Trader start } '*서비스 관리 창*'
+Assert-Result ($global:calls.Count -eq 4)
+$unsafe = $null
+Assert-Rejected { Invoke-Selection $plan Trader start } '*관리자 승인 취소*'
+Assert-Result ($global:calls.Count -eq 6 -and $global:calls[-1] -like '*start RichLetsGo-Trader*RunAs*')
 $record = $null
 $plan.Services.Dashboard = $null
-Assert-Rejected { Invoke-Selection $plan Dashboard start }
-Assert-Result ($global:calls.Count -eq 5)
+Assert-Rejected { Invoke-Selection $plan Dashboard start } '*설치되지*'
+Assert-Result ($global:calls.Count -eq 6)
