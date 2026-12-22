@@ -9,6 +9,16 @@
 3. Watchdog은 `control.port`(AppConfig의 trader_port)의 `127.0.0.1 /watchdog`만 GET한다. 리디렉션·환경 프록시를 사용하지 않는다. DB는 mode=ro/query_only로 meta.environment 한 행만 확인한다. DB 장애가 Bot 경로를 막지 않는다. 주기적 감시 알림은 메모리 상태이며 Watchdog 재시작 후 지속 시간부터 다시 센다. Telegram 전달 exactly-once는 보장하지 않는다.
 4. 프로젝트 루트에서 서비스에 사용할 Python으로 설치한다. Trader·Watchdog만 사용하면 `& $VenvPython -m pip install .`을 실행하고 등록 명령에서 `-DashboardPath $DashboardDeployPath`를 뺀다. Dashboard까지 등록하면 먼저 `& $VenvPython -m pip install ".[dashboard]"`를 실행하고 `& $VenvPython -c "import jinja2, python_multipart, richletsgo_dashboard.app"`가 성공하는지 확인한다. 기본 설치에 화면 경로를 주면 시작 실패가 반복돼 재시작 한도에 걸릴 수 있다. 서비스 계정에 코드 읽기, 설정 읽기, log/state/DB/backup 폴더 권한을 준다. 시크릿 값을 로그에 붙여넣지 않는다. 저장소에 Dashboard 코드가 있어도 배포 경로를 명시하지 않으면 해당 서비스만 생략한다.
 
+## 경량 설치 점검 (일반 PowerShell)
+
+서비스에 지정할 Windows 사용자로 먼저 확인한다. 운영 환경과 계좌 식별자는 등록할 값과 맞춘다. 실제 키나 비밀번호를 인자로 주지 않는다.
+
+```powershell
+& $VenvPython -I -m richletsgo_watchdog.inspection $ConfigPath demo $AccountId --check
+```
+
+환경 다음에 DB 파일, 시작 기록 폴더, 로그, 백업, 보호 저널 경로가 차례로 나온다. 상대 경로 기준은 설정 파일의 부모다. 설정 검사 실패 시 예시 설정의 항목 이름·형식과 대조한다. 역할별 OK는 현재 Windows 사용자가 필요한 자격 증명을 읽을 수 있다는 뜻이다. 누락·읽기 실패 항목은 이름만 표시한다. 화면을 설치하지 않으면 Dashboard 전용 접근 코드는 생략해도 된다. 서버 연결과 주문 가능성은 여기서 시험하지 않는다.
+
 ## 등록 (관리자 PowerShell)
 
 아래 변수는 운영자가 자신의 절대 경로·계정으로 채운다. 비밀번호는 NSSM의 Log on UI에만 입력한다.
@@ -17,7 +27,25 @@
 & ./ops/windows/register.ps1 -Nssm $NssmPath -Python $VenvPython -Config $ConfigPath -Account $AccountId -ServiceUser $WindowsUser -LogDirectory $LogPath -DashboardPath $DashboardDeployPath
 ```
 
-스크립트는 서비스를 disabled로 구성한 후 NSSM 편집 화면을 연다. Log on 탭에 자격 증명을 소유한 사용자를 지정하고 저장한다. StartName이 요청한 계정과 일치할 때만 자동 시작으로 전환한다. 스크립트는 서비스를 시작하지 않는다. 기존 서비스가 있으면 덮어쓰지 않는다. 세 서비스 사이 SCM 의존성은 없으며 Trader 내부 부팅·동기화 게이트가 진입을 제어한다.
+화면 경로가 있으면 서비스 변경 전에 지정한 Python에서 화면 의존성과 앱을 확인한다. 누락 시 등록을 중단한다. 경로를 생략하거나 찾지 못하면 화면만 건너뛴다.
+
+스크립트는 서비스를 disabled로 구성한 후 NSSM 편집 화면을 연다. Log on 탭에 자격 증명을 소유한 사용자를 지정하고 저장한다. StartName이 요청한 계정과 일치할 때만 Trader·Watchdog은 자동, Dashboard는 수동 시작으로 설정한다. 새 설치에도 화면 자동 시작을 원하면 등록 시 `-DashboardAutoStart`를 추가한다. 스크립트는 서비스를 시작하지 않는다. 기존 설치는 재등록하지 않는다. 기존 서비스가 있으면 덮어쓰지 않는다. 세 서비스 사이 SCM 의존성은 없으며 Trader 내부 부팅·동기화 게이트가 진입을 제어한다.
+
+## 상태 바로가기 (서비스 계정의 일반 PowerShell)
+
+운영 패키지를 갱신하고 이 폴더를 유지한다. 등록 후 본인만 변경할 수 있는 폴더에 새 바로가기를 만든다. 기존 설정을 바꾸거나 기존 바로가기를 덮어쓰지 않는다.
+
+```powershell
+$Link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'RichLetsGo-demo.lnk'
+& ./ops/windows/shortcut.ps1 -Link $Link -Python $VenvPython -Config $ConfigPath -Nssm $NssmPath -Environment demo -Account $AccountId
+```
+
+- 바로가기를 열면 해당 시점의 서비스 상태를 표시한다. Watchdog 실행 표시는 Windows 서비스 상태다. 알림 전달 성공은 따로 확인한다. Trader가 실행 중이면 인증된 로컬 상태 조회로 동기화·거래소 연결·진입 게이트와 정지를 구분한다. 일부 제한은 종목이나 전략 단위 정지를 뜻한다. 개별 주문은 여전히 위험 검사를 거친다. 미확인이면 시작·재개로 해결하려 하지 말고 등록 내용과 로그를 확인한다. Enter로 갱신하고 Q로 닫는다.
+- 시작할 때만 환경과 서비스 이름을 확인하고 Y를 입력한다. Watchdog부터 시작한다. 현재 Trader는 demo로 한정한다. 시작이 거절되면 사용 안 함, 재시작 차단, 자격 증명, 등록 변경을 확인한다. 대기 중이거나 실행 중인 서비스는 다시 시작하지 않는다. 화면은 별도 시작 후 열고 인증한다. 브라우저를 닫아도 서버는 남는다. 화면 중지는 Dashboard만 대상으로 하며 권한이 없으면 관리자가 서비스 관리 창에서 해당 서비스만 정상 중지한다.
+- 조회나 설치에 관리자 PowerShell을 사용하지 않는다. 서비스 ACL을 넓히지 않는다. 시작 권한 거부(5)에 한해 Windows 시스템 sc.exe의 고정 서비스 시작만 UAC로 요청한다. 결제·계좌 설정, 스크립트나 Python을 승격하지 않는다. 운영 코드는 관리자 관리 경로에 설치하고 운영 폴더와 설정은 읽기 전용, 데이터·로그 등 쓰기 폴더는 분리한다. 도구·실행 파일·설정 및 관련 경로의 소유자나 권한을 신뢰할 수 없거나 UAC를 취소하면 중단한다. 사용자 소유 개발 폴더에서는 승격이 거절될 수 있다.
+- 신규 진입 정지는 텔레그램 `/pause`로 요청하고 상태를 재확인한다. Trader·Watchdog 서비스 종료는 감시와 보호 작업을 끊을 수 있다. 먼저 거래소의 미결 주문·포지션·손절과 대체 감시 수단을 직접 확인하고 운영자가 Windows 서비스 관리에서 정상 종료한다. 종료가 자동 청산이나 정지 해제를 뜻하지 않는다.
+
+**되돌리기**  같은 일반 계정으로 `& ./ops/windows/shortcut.ps1 -Link $Link -Remove`를 실행한다. 바로가기 생성 전 기존 파일 부재, 시작 유형·서비스 계정·보안 설명자와 설정 해시를 확인하고 옆의 `.lnk.json`에 등록 기준과 생성 파일 해시를 보관한다. 변경된 링크는 보존한다. 등록 변경은 경고하고 기존 서비스·권한은 복원할 변경 자체가 없어 그대로 남긴다. 설정 변경 후에는 기존 바로가기를 제거하고 다시 만든다. 이전 패키지로 돌아가려면 안전한 종료 후 기존 가상환경과 운영 스크립트를 복원한다. DB·보호 저널·상태 기록·설정은 지우지 않는다.
 
 서비스는 `python -m richletsgo_watchdog.service <역할> --config <절대 경로> --account <계좌>`를 실행한다. 이 래퍼는 시작 기록을 남기고 **같은 프로세스에서** 원래 모듈을 실행한다. 자식 프로세스를 띄우거나 프로세스를 종료하는 코드가 없다. NSSM 2.24에는 `AppKillProcessTree` 설정이 없으므로 기본 동작을 쓴다. 강제 종료 때 NSSM은 **그 서비스가 띄운 프로세스와 그 자식만** 끝내고, 다른 python·cmd 프로세스(D103 등)는 건드리지 않는다. 가상환경 `python.exe`는 실제 인터프리터를 자식으로 띄우는 런처이므로, 런처 PID만 끝내면 실제 Trader가 남아 재시작 때 두 개가 뜰 수 있다. 그래서 트리 종료 끄기를 쓰지 않는다(2026-11-17 Claude, NSSM 2.24 실제 등록 중 확인). 정상 종료 0과 재시작 한도 종료 78은 Exit, 다른 종료 코드는 설정 간격 후 Restart다. 공식 근거: [NSSM 사용법](https://nssm.cc/usage).
 
@@ -30,7 +58,7 @@
 ## 수동 검증 (사용자·Claude, 아직 미완료)
 
 - 등록 내용을 확인하고 Watchdog→Trader→설치한 경우 Dashboard를 시작한다. 최초 `/watchdog` ready=false가 동기화/펀딩/평가액 준비 뒤 true로 바뀌는지 기록한다. 별도 운영자 정지 유지, 확인 없는 재개/주문 없음도 확인한다.
-- PC 재부팅: 같은 사용자의 자격 증명 읽기, 자동 시작, 로그, Watchdog DB 장애 알림 및 복구를 확인한다. Dashboard를 건너뛰었으면 N/A로 명시한다.
+- 재부팅 후 같은 사용자의 자격 증명 읽기, 지정한 서비스만 자동 시작, 로그, Watchdog DB 장애 알림 및 복구를 확인한다. 경량 설치는 화면 없이 감시·텔레그램과 저장된 정지 유지를 확인한다. 화면은 별도로 시작·인증·열기·수동 중지 후 두 서비스가 유지되고 오경보가 없는지 본다. 미설치면 화면 검사는 N/A로 명시한다. 기존 3서비스 설치는 종전 시작 유형을 대조한다. 바로가기에서 중복 시작 거부·권한 거부·UAC 취소와 제거 후 관리자 변경 보존도 확인한다.
 - 합성/안전한 demo에서 **대상 Trader PID를 확인해 그 PID만** 강제 종료한다. 이름/프로세스 트리 종료는 하지 않는다. 재시작 후 준비 전 진입 차단과 동기화 뒤 준비, Watchdog 알림/복구를 첨부한다. 짧은 정상 재시작은 grace 안이면 알림 없이 끝나는 것이 정상이다.
 - 반복 실패 시 설정 횟수 뒤 78/Stopped 및 알림/로그를 확인한다. 시험 뒤 위 수동 해제 절차를 따른다. 실 포지션이나 D103을 시험 대상으로 삼지 않는다.
 - `./ops/windows/check.ps1 -DiskPath $DataPath -TimePeer $ApprovedNtpPeer` 출력 첨부: 절전 정책, w32tm 상태/source/마지막 동기화, 지정 peer와 대략 오프셋, 유선 연결, 서비스·백업 상태, 디스크 여유. peer 생략 시 오프셋은 미측정으로 표시한다. 시스템 설정은 변경하지 않는다.

@@ -231,6 +231,7 @@ async def serve(config: AppConfig, policy: LoopPolicy, account_id: str, keys: Ke
         def watchdog() -> dict[str, Any]:
             return {
                 **trader.health(),
+                "environment": config.environment.value,
                 "last_commit": database.last_commit_at.isoformat()
                 if database.last_commit_at
                 else None,

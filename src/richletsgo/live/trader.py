@@ -743,11 +743,22 @@ class Trader:
             await self.sync.close()
 
     def health(self) -> dict[str, Any]:
+        from richletsgo.notify.wording import WORDS
+
+        active = self.gate.pauses.active()
         return {
+            "synchronized": self.ready and self._boot_complete and not self.stopping,
+            "pause_details": [
+                {
+                    "reason": p.reason if p.reason in WORDS else "",
+                    "scoped": p.symbol is not None or p.strategy is not None,
+                }
+                for p in active
+            ],
             "alive": not self.stopping,
             "ready": self.can_enter(),
             "last_boundary": self.last_boundary.isoformat() if self.last_boundary else None,
             "private_ws": self.sync.gateway.connected,
             "last_commit": self.last_commit.isoformat() if self.last_commit else None,
-            "pauses": [p.kind.value for p in self.gate.pauses.active()],
+            "pauses": [p.kind.value for p in active],
         }
