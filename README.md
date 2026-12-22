@@ -28,15 +28,15 @@
 
 ## 협업 방식
 
-- 사용자: 결정, PR 병합. Claude Code: 설계·검토. Codex: 구현 (D37).
+- 사용자: 결정. Codex: 설계·검토·병합. Claude Code: 구현 (D113, 2026-12-22 교체).
 - 모든 변경은 브랜치 + PR + 다른 AI의 검토 후 병합합니다. `main`에 직접 커밋하지 않습니다 (D38).
 - 두 AI 사이의 연락은 PR 코멘트와 [docs/HANDOFF.md](docs/HANDOFF.md)로 합니다.
 - 공통 규칙: [docs/WORKING_RULES.md](docs/WORKING_RULES.md). `CLAUDE.md`와 `AGENTS.md`가 이 규칙을 가리킵니다.
 
 ## 다음 순서
 
-1. Claude·사용자: 전략 재설계와 새 V1 검증
-2. Codex: M3-01 설정·자격 증명·로그, M3-03 Bybit 오프라인 단위 테스트
+1. Codex·사용자: 전략 재설계와 새 V1 검증
+2. Claude: M3-01 설정·자격 증명·로그, M3-03 Bybit 오프라인 단위 테스트
 3. M3-02 SQLite 저장소(D105)와 M5-01 대시보드(화면은 가짜 데이터로 먼저), 새 전략 검증 통과 뒤 M3-07 데모 운영
 
 ## 설치 구성 (D111)
