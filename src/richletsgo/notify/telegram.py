@@ -7,6 +7,7 @@ import re
 from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
+from itertools import batched
 from threading import RLock
 from typing import Any
 from uuid import uuid4
@@ -744,19 +745,71 @@ class Telegram:
                 self._notices.popleft()
             self.dropped -= dropped
 
+    async def _fill_notices(
+        self, u: UnitOfWork, environment: str, capacity: Callable[[], bool]
+    ) -> None:
+        # Keep original fill/user order. The committed outbox, not a clock cursor,
+        # determines whether earlier and late arrivals still need delivery.
+        for batch in batched(u.fills.all(), 64):
+            if not capacity():
+                break
+            batch_keys = {
+                (fill.event.exec_id, kind, user): self._outbox_key(
+                    kind + ":" + fill.event.exec_id, user
+                )
+                for fill in batch
+                for kind in ("execution", "pending", "pending_resolved")
+                for user in self.users
+            }
+            archived = await u.archived_outbox_keys(tuple(batch_keys.values()))
+            for fill in batch:
+                if not capacity():
+                    return
+                event = fill.event
+                order = u.orders.get(fill.order_key) if fill.order_key else None
+                action = (
+                    "손절 체결" if order and order.purpose.value in {"P", "ATTACHED_SL"} else "체결"
+                )
+                text = f"💰 {environment} {action} — {event.symbol.value} {'매수' if event.qty.value > 0 else '매도'} {abs(event.qty.value)} @ {event.price.value:,} (체결 ID {event.exec_id[:8]})"
+                for user in self.users:
+                    if batch_keys[event.exec_id, "execution", user] not in archived:
+                        self._enqueue(u, "execution:" + event.exec_id, user, text)
+                if not capacity():
+                    return
+                if (
+                    fill.status is FillStatus.PENDING_ATTRIBUTION
+                    and self.clock.now() - event.exec_time
+                    >= timedelta(seconds=self.policy.pending_alert_seconds)
+                ):
+                    for user in self.users:
+                        if batch_keys[event.exec_id, "pending", user] in archived:
+                            continue
+                        self._enqueue(
+                            u,
+                            "pending:" + event.exec_id,
+                            user,
+                            f"⚠️ {environment} 장부에 아직 안 맞춘 체결 — {event.symbol.value} ({event.exec_id[:8]})",
+                        )
+                elif fill.status is FillStatus.BOOKED:
+                    for user in self.users:
+                        pending = batch_keys[event.exec_id, "pending", user]
+                        resolved = batch_keys[event.exec_id, "pending_resolved", user]
+                        if resolved not in archived and (
+                            pending in archived or u.recovery.get(pending)
+                        ):
+                            self._enqueue(
+                                u,
+                                "pending_resolved:" + event.exec_id,
+                                user,
+                                f"🟢 {environment} 장부 맞춤 완료 — {event.symbol.value} ({event.exec_id[:8]})",
+                            )
+
     async def scheduled_once(self) -> None:
         if not self._initialized:
             return
         day = self.clock.now().date()
         identity = f"expiry:{self.expires_at.isoformat()}:{day.isoformat()}"
-        async with self.uow() as u:
-            fill_ids = tuple(f.event.exec_id for f in u.fills.all())
-        keys = tuple(self._outbox_key(identity, user) for user in self.users) + tuple(
-            self._outbox_key(kind + ":" + execution, user)
-            for execution in fill_ids
-            for kind in ("execution", "pending", "pending_resolved")
-            for user in self.users
-        )
+        keys = tuple(self._outbox_key(identity, user) for user in self.users)
         observation = self.key("cursor", "pauses")
         async with self.service.lock:
             async with self.uow(*keys) as u:
@@ -890,44 +943,8 @@ class Telegram:
                             )
                     u.recovery.put(transition_key, dumps(transition_batch.snapshot()))
                     u.recovery.put(observation, dumps({"values": current, "sequence": sequence}))
-                for fill in u.fills.all():
-                    if fill.event.exec_id not in fill_ids:
-                        continue
-                    if not capacity():
-                        break
-                    event = fill.event
-                    order = u.orders.get(fill.order_key) if fill.order_key else None
-                    action = (
-                        "손절 체결"
-                        if order and order.purpose.value in {"P", "ATTACHED_SL"}
-                        else "체결"
-                    )
-                    text = f"💰 {environment} {action} — {event.symbol.value} {'매수' if event.qty.value > 0 else '매도'} {abs(event.qty.value)} @ {event.price.value:,} (체결 ID {event.exec_id[:8]})"
-                    for user in self.users:
-                        self._enqueue(u, "execution:" + event.exec_id, user, text)
-                    if not capacity():
-                        break
-                    if (
-                        fill.status is FillStatus.PENDING_ATTRIBUTION
-                        and self.clock.now() - event.exec_time
-                        >= timedelta(seconds=self.policy.pending_alert_seconds)
-                    ):
-                        for user in self.users:
-                            self._enqueue(
-                                u,
-                                "pending:" + event.exec_id,
-                                user,
-                                f"⚠️ {environment} 장부에 아직 안 맞춘 체결 — {event.symbol.value} ({event.exec_id[:8]})",
-                            )
-                    elif fill.status is FillStatus.BOOKED:
-                        for user in self.users:
-                            if u.recovery.get(self._outbox_key("pending:" + event.exec_id, user)):
-                                self._enqueue(
-                                    u,
-                                    "pending_resolved:" + event.exec_id,
-                                    user,
-                                    f"🟢 {environment} 장부 맞춤 완료 — {event.symbol.value} ({event.exec_id[:8]})",
-                                )
+                if capacity():
+                    await self._fill_notices(u, environment, capacity)
                 for confirm_key, raw in u.recovery.active("telegram_confirm:"):
                     binding = json.loads(raw)
                     if (

@@ -161,10 +161,13 @@ class Synchronizer:
                         uow.episodes.put(replace(episode, state=EpisodeState.CLOSED))
                     await uow.commit()
 
-    async def _persist_pauses(self) -> None:
+    async def _persist_pauses(self, *, tick: bool = False) -> None:
         async with self.uow_factory() as uow:
             uow.recovery.put("pauses", json.dumps(self.pauses.to_json()))
-            await uow.commit()
+            if tick:
+                await uow.commit_if_changed()
+            else:
+                await uow.commit()
 
     async def _drain(self) -> None:
         await asyncio.sleep(0)
@@ -194,7 +197,7 @@ class Synchronizer:
             lookup_confirmed=confirmed,
         )
 
-    async def _since(self) -> datetime | None:
+    async def _since(self, *, tick: bool = False) -> datetime | None:
         now = self.clock.now()
         starts: list[datetime] = []
         gap = False
@@ -202,8 +205,14 @@ class Synchronizer:
             for symbol in self.symbols:
                 key = "reconciliation:" + symbol.value
                 raw = uow.recovery.get(key)
-                times = [f.event.exec_time for f in uow.fills.all() if f.event.symbol is symbol]
-                checked = datetime.fromisoformat(raw) if raw else max(times, default=None)
+                checked = (
+                    datetime.fromisoformat(raw)
+                    if raw
+                    else max(
+                        (f.event.exec_time for f in uow.fills.all() if f.event.symbol is symbol),
+                        default=None,
+                    )
+                )
                 gap_key = "history_gap:" + symbol.value
                 if uow.recovery.get(gap_key) or (
                     checked is not None
@@ -216,7 +225,10 @@ class Synchronizer:
                     if checked is not None and checked <= now
                     else now - self.policy.history_window
                 )
-            await uow.commit()
+            if tick:
+                await uow.commit_if_changed()
+            else:
+                await uow.commit()
         if gap:
             self.sender.pause("history_out_of_range")
             return None
@@ -405,7 +417,7 @@ class Synchronizer:
             return False  # a newer stop/fill invalidated the query
         return True
 
-    async def _audit_unsettled(self) -> None:
+    async def _audit_unsettled(self, *, tick: bool = False) -> None:
         async with self.uow_factory() as uow:
             pending = {
                 f.event.symbol
@@ -427,7 +439,10 @@ class Synchronizer:
                         delayed.add(order.symbol)
                 else:
                     uow.recovery.put(key, "")
-            await uow.commit()
+            if tick:
+                await uow.commit_if_changed()
+            else:
+                await uow.commit()
         for symbol in pending:
             self.sender.pause("pending_attribution", symbol)
         for symbol in delayed:
@@ -920,12 +935,12 @@ class Synchronizer:
         async with self._lock:
             try:
                 await self._drain()
-                since = await self._since()
+                since = await self._since(tick=True)
                 if since is None:
                     since = self.clock.now() - self.policy.history_window
                 for symbol in self.symbols:
                     await self._refresh(symbol, since)
-                await self._audit_unsettled()
+                await self._audit_unsettled(tick=True)
                 await self._unknowns()
                 await self._actions(since)
                 await self._resume_replacements(since)
@@ -934,6 +949,6 @@ class Synchronizer:
                     await uow.commit()
                 if not self.gateway.connected:
                     self.sender.pause("stream")
-                await self._persist_pauses()
+                await self._persist_pauses(tick=True)
             except OSError:
                 self.sender.pause("db")

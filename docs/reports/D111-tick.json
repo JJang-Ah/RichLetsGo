@@ -1,0 +1,4078 @@
+{
+  "base": "618efb4",
+  "tick": "9d6e68f",
+  "telegram": "ea96079",
+  "before": {
+    "idle": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.03454290004447,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22424.14453125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22374.9921875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.947933340105895,
+            "pc_pct": 0.662327778342158,
+            "ws_p95": 156.70703125,
+            "ws_max": 162.2421875,
+            "private_p95": 117.1875,
+            "private_max": 122.3828125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1159168,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.882829036861253,
+              "pc_pct": 0.6569024197384378,
+              "ws_p95": 108.3046875,
+              "ws_max": 113.8359375,
+              "private_p95": 88.15234375,
+              "private_max": 93.3828125
+            },
+            "Watchdog": {
+              "core_pct": 0.065104303244642,
+              "pc_pct": 0.005425358603720167,
+              "ws_p95": 48.44921875,
+              "ws_max": 48.44921875,
+              "private_p95": 29.0703125,
+              "private_max": 29.0703125
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.786706600047182,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22933.1328125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22916.30078125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.01564185956678,
+            "pc_pct": 0.6679701549638984,
+            "ws_p95": 161.546875,
+            "ws_max": 167.5078125,
+            "private_p95": 121.1171875,
+            "private_max": 127.2890625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1163264,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.940120867387627,
+              "pc_pct": 0.661676738948969,
+              "ws_p95": 113.015625,
+              "ws_max": 118.984375,
+              "private_p95": 92.06640625,
+              "private_max": 98.23828125
+            },
+            "Watchdog": {
+              "core_pct": 0.07552099217915421,
+              "pc_pct": 0.006293416014929518,
+              "ws_p95": 48.56640625,
+              "ws_max": 48.5703125,
+              "private_p95": 29.12109375,
+              "private_max": 29.12109375
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.787687200005166,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22845.87890625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22823.609375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.07293218284221,
+            "pc_pct": 0.6727443485701842,
+            "ws_p95": 157.4296875,
+            "ws_max": 163.12890625,
+            "private_p95": 117.87109375,
+            "private_max": 123.53515625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1167360,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.992202861013788,
+              "pc_pct": 0.6660169050844823,
+              "ws_p95": 108.67578125,
+              "ws_max": 114.37890625,
+              "private_p95": 88.4140625,
+              "private_max": 94.078125
+            },
+            "Watchdog": {
+              "core_pct": 0.0807293218284221,
+              "pc_pct": 0.006727443485701842,
+              "ws_p95": 48.79296875,
+              "ws_max": 48.79296875,
+              "private_p95": 29.52734375,
+              "private_max": 29.52734375
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 8.07293218284221,
+        "pc_pct": 0.6727443485701842,
+        "ws_p95": 161.546875,
+        "ws_max": 167.5078125,
+        "private_p95": 121.1171875,
+        "private_max": 127.2890625
+      },
+      "pc_ok": true,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "keyring": "25.7.0",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "screen": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.865351299988106,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22477.125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22478.6796875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.888497854743092,
+            "pc_pct": 0.657374821228591,
+            "ws_p95": 241.54296875,
+            "ws_max": 245.1328125,
+            "private_p95": 180.1015625,
+            "private_max": 183.7265625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1155072,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.685360570929966,
+              "pc_pct": 0.6404467142441638,
+              "ws_p95": 110.87109375,
+              "ws_max": 116.10546875,
+              "private_p95": 89.859375,
+              "private_max": 95.07421875
+            },
+            "Watchdog": {
+              "core_pct": 0.05469080718045723,
+              "pc_pct": 0.004557567265038102,
+              "ws_p95": 48.56640625,
+              "ws_max": 48.56640625,
+              "private_p95": 29.30859375,
+              "private_max": 29.30859375
+            },
+            "Dashboard": {
+              "core_pct": 0.1484464766326696,
+              "pc_pct": 0.012370539719389133,
+              "ws_p95": 82.56640625,
+              "ws_max": 82.7109375,
+              "private_p95": 61.34375,
+              "private_max": 61.4296875
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.845401800004765,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22919.546875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22854.69140625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.914392429915374,
+            "pc_pct": 0.6595327024929478,
+            "ws_p95": 241.5859375,
+            "ws_max": 244.9296875,
+            "private_p95": 180.24609375,
+            "private_max": 183.50390625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1159168,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.7242803379825595,
+              "pc_pct": 0.6436900281652133,
+              "ws_p95": 110.56640625,
+              "ws_max": 115.69921875,
+              "private_p95": 89.38671875,
+              "private_max": 94.74609375
+            },
+            "Watchdog": {
+              "core_pct": 0.0312513027834763,
+              "pc_pct": 0.0026042752319563583,
+              "ws_p95": 48.61328125,
+              "ws_max": 48.61328125,
+              "private_p95": 29.20703125,
+              "private_max": 29.20703125
+            },
+            "Dashboard": {
+              "core_pct": 0.15886078914933788,
+              "pc_pct": 0.013238399095778156,
+              "ws_p95": 83.0625,
+              "ws_max": 83.25,
+              "private_p95": 61.88671875,
+              "private_max": 62.05859375
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 15.839134600013494,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22920.05859375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22907.0546875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.075622684432506,
+            "pc_pct": 0.6729685570360422,
+            "ws_p95": 242.1875,
+            "ws_max": 245.7109375,
+            "private_p95": 180.69140625,
+            "private_max": 184.66796875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1150976,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.885516120110168,
+              "pc_pct": 0.657126343342514,
+              "ws_p95": 110.65234375,
+              "ws_max": 115.78125,
+              "private_p95": 89.90625,
+              "private_max": 95.1015625
+            },
+            "Watchdog": {
+              "core_pct": 0.05729238924782817,
+              "pc_pct": 0.0047743657706523475,
+              "ws_p95": 48.921875,
+              "ws_max": 48.921875,
+              "private_p95": 29.58984375,
+              "private_max": 29.58984375
+            },
+            "Dashboard": {
+              "core_pct": 0.13281417507451077,
+              "pc_pct": 0.011067847922875898,
+              "ws_p95": 83.1015625,
+              "ws_max": 83.30859375,
+              "private_p95": 61.85546875,
+              "private_max": 62.11328125
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 8.075622684432506,
+        "pc_pct": 0.6729685570360422,
+        "ws_p95": 242.1875,
+        "ws_max": 245.7109375,
+        "private_p95": 180.69140625,
+        "private_max": 184.66796875
+      },
+      "pc_ok": null,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "Jinja2": "3.1.6",
+        "keyring": "25.7.0",
+        "MarkupSafe": "3.0.4",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "python-multipart": "0.0.37",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "profile": {
+      "cpu": {
+        "sync.tick/_open_load": 1.390625,
+        "sync.tick/_flush": 0.015625,
+        "sync.tick/_commit": 0.09375,
+        "sync.tick/_close_worker": 0.390625,
+        "other/_open_load": 0.171875,
+        "other/_flush": 0.0,
+        "other/_commit": 0.046875,
+        "other/_close_worker": 0.0625,
+        "control.tick/_open_load": 0.15625,
+        "control.tick/_flush": 0.0,
+        "control.tick/_commit": 0.0,
+        "control.tick/_close_worker": 0.109375,
+        "bot.send_once/_open_load": 0.0625,
+        "bot.send_once/_close_worker": 0.046875,
+        "bot.process_once/_open_load": 0.015625,
+        "bot.process_once/_close_worker": 0.015625,
+        "bot.notices_once/_open_load": 0.03125,
+        "bot.notices_once/_flush": 0.0,
+        "bot.notices_once/_commit": 0.015625,
+        "bot.notices_once/_close_worker": 0.046875,
+        "bot.scheduled_once/_open_load": 0.078125,
+        "bot.scheduled_once/_close_worker": 0.03125,
+        "bot.scheduled_once/_flush": 0.0,
+        "bot.scheduled_once/_commit": 0.0,
+        "bot.poll_once/_open_load": 0.03125,
+        "bot.poll_once/_flush": 0.0,
+        "bot.poll_once/_commit": 0.0,
+        "bot.poll_once/_close_worker": 0.0,
+        "sync.synchronize/_open_load": 0.0625,
+        "sync.synchronize/_flush": 0.0,
+        "sync.synchronize/_commit": 0.015625,
+        "sync.synchronize/_close_worker": 0.03125
+      },
+      "wall": {
+        "sync.tick/_open_load": 1.5107126005459577,
+        "sync.tick/_flush": 0.13853929989272729,
+        "sync.tick/_commit": 0.49234539963072166,
+        "sync.tick/_close_worker": 1.0187057005241513,
+        "other/_open_load": 0.15407319989753887,
+        "other/_flush": 0.020301500102505088,
+        "other/_commit": 0.07195730006787926,
+        "other/_close_worker": 0.1131502995849587,
+        "control.tick/_open_load": 0.303357599535957,
+        "control.tick/_flush": 0.01854989939602092,
+        "control.tick/_commit": 0.0716710002743639,
+        "control.tick/_close_worker": 0.1860878998413682,
+        "bot.send_once/_open_load": 0.09873579989653081,
+        "bot.send_once/_close_worker": 0.04180759994778782,
+        "bot.process_once/_open_load": 0.09598930011270568,
+        "bot.process_once/_close_worker": 0.04207949974806979,
+        "bot.notices_once/_open_load": 0.07577049982501194,
+        "bot.notices_once/_flush": 0.010365800117142498,
+        "bot.notices_once/_commit": 0.040400799887720495,
+        "bot.notices_once/_close_worker": 0.061169100226834416,
+        "bot.scheduled_once/_open_load": 0.1633554003201425,
+        "bot.scheduled_once/_close_worker": 0.1016434000339359,
+        "bot.scheduled_once/_flush": 0.010033599974121898,
+        "bot.scheduled_once/_commit": 0.03860279993386939,
+        "bot.poll_once/_open_load": 0.0234490999719128,
+        "bot.poll_once/_flush": 0.0013932999572716653,
+        "bot.poll_once/_commit": 0.005148900032509118,
+        "bot.poll_once/_close_worker": 0.012922999972943217,
+        "sync.synchronize/_open_load": 0.0508728000568226,
+        "sync.synchronize/_flush": 0.005046399950515479,
+        "sync.synchronize/_commit": 0.017201999900862575,
+        "sync.synchronize/_close_worker": 0.03508699976373464
+      },
+      "n": {
+        "sync.tick/_open_load": 600,
+        "sync.tick/_flush": 420,
+        "sync.tick/_commit": 420,
+        "sync.tick/_close_worker": 1020,
+        "other/_open_load": 61,
+        "other/_flush": 61,
+        "other/_commit": 61,
+        "other/_close_worker": 122,
+        "control.tick/_open_load": 120,
+        "control.tick/_flush": 60,
+        "control.tick/_commit": 60,
+        "control.tick/_close_worker": 180,
+        "bot.send_once/_open_load": 33,
+        "bot.send_once/_close_worker": 32,
+        "bot.process_once/_open_load": 32,
+        "bot.process_once/_close_worker": 32,
+        "bot.notices_once/_open_load": 32,
+        "bot.notices_once/_flush": 32,
+        "bot.notices_once/_commit": 32,
+        "bot.notices_once/_close_worker": 64,
+        "bot.scheduled_once/_open_load": 64,
+        "bot.scheduled_once/_close_worker": 96,
+        "bot.scheduled_once/_flush": 32,
+        "bot.scheduled_once/_commit": 32,
+        "bot.poll_once/_open_load": 8,
+        "bot.poll_once/_flush": 4,
+        "bot.poll_once/_commit": 4,
+        "bot.poll_once/_close_worker": 12,
+        "sync.synchronize/_open_load": 21,
+        "sync.synchronize/_flush": 15,
+        "sync.synchronize/_commit": 15,
+        "sync.synchronize/_close_worker": 36
+      },
+      "seconds": 65.08257749996847,
+      "process_cpu": 5.1875
+    },
+    "load": [
+      {
+        "replays": [
+          {
+            "attempts": 2,
+            "boundary": 564.2093000351451,
+            "reconcile": 1958.4816000424325,
+            "stop_checks": [
+              242.70209996029735,
+              266.2125999922864
+            ],
+            "restart": 962.0499999728054,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 551.6284999903291,
+            "reconcile": 1939.3057000124827,
+            "stop_checks": [
+              240.33719999715686,
+              254.2892000055872
+            ],
+            "restart": 985.128199972678,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 550.8444999577478,
+            "reconcile": 1937.7073999494314,
+            "stop_checks": [
+              252.2597999777645,
+              251.5494999825023
+            ],
+            "restart": 971.8457999988459,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          }
+        ],
+        "latency": {
+          "boundary": {
+            "n": 3,
+            "p95_ms": 564.2093000351451,
+            "max_ms": 564.2093000351451
+          },
+          "reconcile": {
+            "n": 3,
+            "p95_ms": 1958.4816000424325,
+            "max_ms": 1958.4816000424325
+          },
+          "restart": {
+            "n": 3,
+            "p95_ms": 985.128199972678,
+            "max_ms": 985.128199972678
+          }
+        },
+        "stop_latency": {
+          "n": 6,
+          "p95_ms": 266.2125999922864,
+          "max_ms": 266.2125999922864
+        }
+      },
+      {
+        "old": 0,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "receipt_batches": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.010700023267418146,
+          "max_ms": 0.010700023267418146
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 11.375100002624094,
+          "max_ms": 11.375100002624094
+        },
+        "driver_peak_mib": 99.140625
+      },
+      {
+        "old": 0,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "receipt_batches": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.011000025551766157,
+          "max_ms": 0.011000025551766157
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 87.34299999196082,
+          "max_ms": 87.34299999196082
+        },
+        "driver_peak_mib": 105.0546875
+      },
+      {
+        "old": 10000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "receipt_batches": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.008700008038431406,
+          "max_ms": 0.008700008038431406
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 12.658599996939301,
+          "max_ms": 12.658599996939301
+        },
+        "driver_peak_mib": 105.6328125
+      },
+      {
+        "old": 10000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "receipt_batches": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.009299954399466515,
+          "max_ms": 0.009299954399466515
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 108.78389998106286,
+          "max_ms": 108.78389998106286
+        },
+        "driver_peak_mib": 107.45703125
+      },
+      {
+        "old": 100000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "receipt_batches": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.008199946023523808,
+          "max_ms": 0.008199946023523808
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 26.087700040079653,
+          "max_ms": 26.087700040079653
+        },
+        "driver_peak_mib": 107.45703125
+      },
+      {
+        "old": 100000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "receipt_batches": [
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.00890000956133008,
+          "max_ms": 0.00890000956133008
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 108.07940002996475,
+          "max_ms": 108.07940002996475
+        },
+        "driver_peak_mib": 109.40625
+      }
+    ],
+    "safety": {
+      "db": {
+        "healthy": [
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 7,
+              "commit": 7,
+              "after_commit": 7
+            },
+            "ms": 53.74679999658838
+          }
+        ],
+        "open": [
+          {
+            "stages": {
+              "before_begin": 1
+            },
+            "ms": 3.398600034415722
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 9.5934999990277
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 2,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 15.63089998671785
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 3,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 22.02699996996671
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 4,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 30.136399960611016
+          },
+          {
+            "stages": {
+              "before_begin": 6,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 34.04180001234636
+          },
+          {
+            "stages": {
+              "before_begin": 7,
+              "before_load": 6,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 37.96749998582527
+          },
+          {
+            "stages": {
+              "before_begin": 8,
+              "before_load": 7,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 41.39169998234138
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 8,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 45.56679999222979
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 6,
+              "commit": 6,
+              "after_commit": 6
+            },
+            "ms": 52.299699978902936
+          }
+        ],
+        "write": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1
+            },
+            "ms": 4.255399981047958
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 10.490800021216273
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 2,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 15.916299948003143
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 3,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 25.616200000513345
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 4,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 34.09329999703914
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 48.36719995364547
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 6,
+              "commit": 6,
+              "after_commit": 6
+            },
+            "ms": 52.421199972741306
+          }
+        ],
+        "unknown": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 5.982900038361549
+          }
+        ]
+      },
+      "notices": "f054cfbac98364817b939bd5df8e6d77b4789d9cca6f941e49fe339a17ccc88a",
+      "replay": [
+        {
+          "attempts": 2,
+          "boundary": 563.4780999971554,
+          "reconcile": 1983.784599986393,
+          "stop_checks": [
+            241.86790001112968,
+            257.3077999986708
+          ],
+          "restart": 995.6415999913588,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 558.3566999994218,
+          "reconcile": 1929.1891000466421,
+          "stop_checks": [
+            238.97399997804314,
+            251.63600000087172
+          ],
+          "restart": 991.3032000185922,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 563.3038000087254,
+          "reconcile": 1953.2678000396118,
+          "stop_checks": [
+            244.74110000301152,
+            255.3533999598585
+          ],
+          "restart": 990.4115999815986,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 553.6165999947116,
+          "reconcile": 1961.5318000433035,
+          "stop_checks": [
+            247.8397999657318,
+            257.7471000258811
+          ],
+          "restart": 971.0727999918163,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 552.6022000121884,
+          "reconcile": 1948.9718999830075,
+          "stop_checks": [
+            240.79949996666983,
+            258.18940001772717
+          ],
+          "restart": 964.4846000010148,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 560.0302999955602,
+          "reconcile": 1962.9201999632642,
+          "stop_checks": [
+            245.96550001297146,
+            262.2900999849662
+          ],
+          "restart": 983.1806999864057,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 557.7289999928325,
+          "reconcile": 1952.3838000022806,
+          "stop_checks": [
+            242.63860000064597,
+            261.9589999667369
+          ],
+          "restart": 987.9912000033073,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 568.2503000134602,
+          "reconcile": 1947.3799000261351,
+          "stop_checks": [
+            249.72710001748055,
+            257.989700010512
+          ],
+          "restart": 971.0717999842018,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 556.5174000221305,
+          "reconcile": 1953.4203000366688,
+          "stop_checks": [
+            240.58280000463128,
+            257.2406000108458
+          ],
+          "restart": 968.2571000303142,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 581.8390999920666,
+          "reconcile": 1928.3915999694727,
+          "stop_checks": [
+            244.37810003291816,
+            251.68070005020127
+          ],
+          "restart": 981.132399989292,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 565.1820999919437,
+          "reconcile": 1955.8807999710552,
+          "stop_checks": [
+            245.71530002867803,
+            255.13560004765168
+          ],
+          "restart": 987.6207999768667,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 552.436200028751,
+          "reconcile": 1941.3877000333741,
+          "stop_checks": [
+            247.06480000168085,
+            254.22260002233088
+          ],
+          "restart": 962.5115999951959,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        }
+      ]
+    },
+    "repeat": {
+      "db": {
+        "healthy": [
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 7,
+              "commit": 7,
+              "after_commit": 7
+            },
+            "ms": 54.19090000214055
+          }
+        ],
+        "open": [
+          {
+            "stages": {
+              "before_begin": 1
+            },
+            "ms": 3.716900013387203
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 9.706799988634884
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 2,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 16.116600017994642
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 3,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 21.68449998134747
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 4,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 27.889500022865832
+          },
+          {
+            "stages": {
+              "before_begin": 6,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 34.56840000580996
+          },
+          {
+            "stages": {
+              "before_begin": 7,
+              "before_load": 6,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 37.89820004021749
+          },
+          {
+            "stages": {
+              "before_begin": 8,
+              "before_load": 7,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 41.25569999450818
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 8,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 57.22120002610609
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 6,
+              "commit": 6,
+              "after_commit": 6
+            },
+            "ms": 62.007099972106516
+          }
+        ],
+        "write": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1
+            },
+            "ms": 5.348099977709353
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 11.6897999541834
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 2,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 16.780300007667392
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 3,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 22.669600031804293
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 4,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 28.23050000006333
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 46.074300014879555
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 6,
+              "commit": 6,
+              "after_commit": 6
+            },
+            "ms": 55.55620003724471
+          }
+        ],
+        "unknown": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 6.1351999756880105
+          }
+        ]
+      },
+      "notices": "f054cfbac98364817b939bd5df8e6d77b4789d9cca6f941e49fe339a17ccc88a",
+      "replay": [
+        {
+          "attempts": 2,
+          "boundary": 563.6714000138454,
+          "reconcile": 1945.0158000108786,
+          "stop_checks": [
+            241.0018999944441,
+            252.51769996248186
+          ],
+          "restart": 981.502000009641,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 559.1248000273481,
+          "reconcile": 1985.0504999631085,
+          "stop_checks": [
+            243.49780002376065,
+            252.10449995938689
+          ],
+          "restart": 977.2402999806218,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 561.749399988912,
+          "reconcile": 1938.0089999758638,
+          "stop_checks": [
+            240.80439994577318,
+            257.07260001217946
+          ],
+          "restart": 962.0815000380389,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 559.1251000296324,
+          "reconcile": 1973.5485999844968,
+          "stop_checks": [
+            242.23350000102073,
+            258.53369996184483
+          ],
+          "restart": 992.530399991665,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 558.4298000321724,
+          "reconcile": 1954.4721000129357,
+          "stop_checks": [
+            243.1055000051856,
+            254.96669998392463
+          ],
+          "restart": 969.4091000128537,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 555.3509999881499,
+          "reconcile": 1946.3019000249915,
+          "stop_checks": [
+            240.7853999757208,
+            251.26829999499023
+          ],
+          "restart": 963.6640999815427,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 561.2291999859735,
+          "reconcile": 1948.514299991075,
+          "stop_checks": [
+            243.50649997359142,
+            256.80580001790076
+          ],
+          "restart": 983.9674999821,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 559.7545999917202,
+          "reconcile": 1940.8487000036985,
+          "stop_checks": [
+            246.58920004731044,
+            252.8858000296168
+          ],
+          "restart": 965.821199992206,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 568.5063999844715,
+          "reconcile": 1943.109199986793,
+          "stop_checks": [
+            248.33610001951456,
+            258.2053000223823
+          ],
+          "restart": 996.7738999985158,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 578.6584000452422,
+          "reconcile": 1962.0761999976821,
+          "stop_checks": [
+            245.5614999635145,
+            254.98100003460422
+          ],
+          "restart": 969.8653999948874,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 564.9724000249989,
+          "reconcile": 1943.098000017926,
+          "stop_checks": [
+            240.9825000213459,
+            255.34889998380095
+          ],
+          "restart": 977.0143000059761,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 562.0056999614462,
+          "reconcile": 1958.8302000192925,
+          "stop_checks": [
+            240.3582999831997,
+            256.1390000046231
+          ],
+          "restart": 973.439600027632,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        }
+      ]
+    },
+    "reverse": {
+      "db": {
+        "healthy": [
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 7,
+              "commit": 7,
+              "after_commit": 7
+            },
+            "ms": 54.79020002530888
+          }
+        ],
+        "open": [
+          {
+            "stages": {
+              "before_begin": 1
+            },
+            "ms": 3.623700002208352
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 9.873499977402389
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 2,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 16.680700005963445
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 3,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 22.13219995610416
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 4,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 33.531200024299324
+          },
+          {
+            "stages": {
+              "before_begin": 6,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 34.26179999951273
+          },
+          {
+            "stages": {
+              "before_begin": 7,
+              "before_load": 6,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 38.234799983911216
+          },
+          {
+            "stages": {
+              "before_begin": 8,
+              "before_load": 7,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 47.60849999729544
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 8,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 49.92560000391677
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 6,
+              "commit": 6,
+              "after_commit": 6
+            },
+            "ms": 51.0325999930501
+          }
+        ],
+        "write": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1
+            },
+            "ms": 4.294499987736344
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 11.854000040329993
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 2,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 18.35730002494529
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 3,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 23.907500028144568
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 4,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 33.41470001032576
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 5,
+              "commit": 5,
+              "after_commit": 5
+            },
+            "ms": 51.880499988328665
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 6,
+              "commit": 6,
+              "after_commit": 6
+            },
+            "ms": 56.27860000822693
+          }
+        ],
+        "unknown": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 6.5673000062815845
+          }
+        ]
+      },
+      "notices": "f054cfbac98364817b939bd5df8e6d77b4789d9cca6f941e49fe339a17ccc88a",
+      "replay": [
+        {
+          "attempts": 2,
+          "boundary": 570.7871000049636,
+          "reconcile": 1979.8742000130005,
+          "stop_checks": [
+            254.9163000076078,
+            261.78619998972863
+          ],
+          "restart": 996.0392999928445,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 574.7286000405438,
+          "reconcile": 2001.2883999734186,
+          "stop_checks": [
+            247.10350000532344,
+            260.576399974525
+          ],
+          "restart": 996.377500006929,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 563.1492999964394,
+          "reconcile": 2005.595099995844,
+          "stop_checks": [
+            244.22009999398142,
+            256.6567999892868
+          ],
+          "restart": 980.2688999916427,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 558.170499978587,
+          "reconcile": 1977.8389999992214,
+          "stop_checks": [
+            248.00359999062493,
+            257.0578000159003
+          ],
+          "restart": 978.8433999638073,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 596.0879999911413,
+          "reconcile": 1982.5749000301585,
+          "stop_checks": [
+            246.7087999684736,
+            263.89830000698566
+          ],
+          "restart": 983.4678000188433,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 560.3780000237748,
+          "reconcile": 1967.4759999616072,
+          "stop_checks": [
+            246.2555999518372,
+            259.2601000214927
+          ],
+          "restart": 982.031800027471,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 556.4745000447147,
+          "reconcile": 1973.9265000098385,
+          "stop_checks": [
+            250.83450000965968,
+            257.56450003245845
+          ],
+          "restart": 981.6786999581382,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 574.3568000034429,
+          "reconcile": 1960.1955999969505,
+          "stop_checks": [
+            244.83770004007965,
+            258.7223000009544
+          ],
+          "restart": 997.781699988991,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 567.4332999624312,
+          "reconcile": 1955.0340000423603,
+          "stop_checks": [
+            240.7767999684438,
+            255.1792999729514
+          ],
+          "restart": 990.7306000241078,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 563.9513999922201,
+          "reconcile": 1976.5154999913648,
+          "stop_checks": [
+            245.99269998725504,
+            263.68239999283105
+          ],
+          "restart": 1004.0561000350863,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 553.4287000191398,
+          "reconcile": 1987.2771000373177,
+          "stop_checks": [
+            249.2492999881506,
+            258.57529998756945
+          ],
+          "restart": 984.6616999711841,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 576.2110999785364,
+          "reconcile": 1977.7644000132568,
+          "stop_checks": [
+            247.0900000189431,
+            258.8808000436984
+          ],
+          "restart": 980.2899000351317,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        }
+      ]
+    }
+  },
+  "after": {
+    "idle": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.786310600000434,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22410.8203125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22552.56640625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.33595364398846,
+            "pc_pct": 0.6113294703323716,
+            "ws_p95": 156.90625,
+            "ws_max": 162.62890625,
+            "private_p95": 117.671875,
+            "private_max": 122.23828125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 958464,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.278661851241656,
+              "pc_pct": 0.6065551542701381,
+              "ws_p95": 108.28125,
+              "ws_max": 114.00390625,
+              "private_p95": 88.28125,
+              "private_max": 92.84765625
+            },
+            "Watchdog": {
+              "core_pct": 0.05729179274680373,
+              "pc_pct": 0.004774316062233644,
+              "ws_p95": 48.66796875,
+              "ws_max": 48.66796875,
+              "private_p95": 29.4609375,
+              "private_max": 29.4609375
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.788660199963488,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 23027.74609375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22970.4296875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.291684989455928,
+            "pc_pct": 0.607640415787994,
+            "ws_p95": 156.46875,
+            "ws_max": 161.96484375,
+            "private_p95": 117.578125,
+            "private_max": 121.515625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 958464,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.226580659192929,
+              "pc_pct": 0.6022150549327441,
+              "ws_p95": 107.83203125,
+              "ws_max": 113.328125,
+              "private_p95": 88.3125,
+              "private_max": 92.25
+            },
+            "Watchdog": {
+              "core_pct": 0.06510433026299936,
+              "pc_pct": 0.005425360855249947,
+              "ws_p95": 48.68359375,
+              "ws_max": 48.68359375,
+              "private_p95": 29.3359375,
+              "private_max": 29.3359375
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 15.78153179999208,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22836.6796875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22844.01953125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.466154691925968,
+            "pc_pct": 0.6221795576604973,
+            "ws_p95": 160.359375,
+            "ws_max": 167.859375,
+            "private_p95": 120.4609375,
+            "private_max": 127.6953125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 954368,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.4166754665522,
+              "pc_pct": 0.61805628887935,
+              "ws_p95": 111.7109375,
+              "ws_max": 119.2109375,
+              "private_p95": 91.21875,
+              "private_max": 98.453125
+            },
+            "Watchdog": {
+              "core_pct": 0.049479225373768185,
+              "pc_pct": 0.0041232687811473484,
+              "ws_p95": 48.6953125,
+              "ws_max": 48.6953125,
+              "private_p95": 29.3125,
+              "private_max": 29.3125
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 7.466154691925968,
+        "pc_pct": 0.6221795576604973,
+        "ws_p95": 160.359375,
+        "ws_max": 167.859375,
+        "private_p95": 120.4609375,
+        "private_max": 127.6953125
+      },
+      "pc_ok": true,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "keyring": "25.7.0",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "screen": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.882739300024696,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22497.83203125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22866.5703125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.3778821751046255,
+            "pc_pct": 0.6148235145920521,
+            "ws_p95": 240.5234375,
+            "ws_max": 245.2734375,
+            "private_p95": 179.55078125,
+            "private_max": 183.81640625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 954368,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.182562315191866,
+              "pc_pct": 0.5985468595993222,
+              "ws_p95": 109.921875,
+              "ws_max": 115.9375,
+              "private_p95": 88.7421875,
+              "private_max": 94.9375
+            },
+            "Watchdog": {
+              "core_pct": 0.049481031177899,
+              "pc_pct": 0.004123419264824917,
+              "ws_p95": 48.6328125,
+              "ws_max": 48.6328125,
+              "private_p95": 29.2734375,
+              "private_max": 29.2734375
+            },
+            "Dashboard": {
+              "core_pct": 0.14583882873486023,
+              "pc_pct": 0.01215323572790502,
+              "ws_p95": 82.7578125,
+              "ws_max": 82.8984375,
+              "private_p95": 61.484375,
+              "private_max": 61.65625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.87720599997556,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22892.03515625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22802.05859375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.432728164776817,
+            "pc_pct": 0.6193940137314015,
+            "ws_p95": 240.34375,
+            "ws_max": 244.984375,
+            "private_p95": 178.6640625,
+            "private_max": 183.18359375
+          },
+          "disk_bytes": {
+            "*.sqlite*": 954368,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.2165696372097266,
+              "pc_pct": 0.6013808031008105,
+              "ws_p95": 109.91796875,
+              "ws_max": 115.71875,
+              "private_p95": 88.49609375,
+              "private_max": 94.4296875
+            },
+            "Watchdog": {
+              "core_pct": 0.041669113747872834,
+              "pc_pct": 0.0034724261456560695,
+              "ws_p95": 48.68359375,
+              "ws_max": 48.68359375,
+              "private_p95": 29.2109375,
+              "private_max": 29.2109375
+            },
+            "Dashboard": {
+              "core_pct": 0.17448941381921748,
+              "pc_pct": 0.01454078448493479,
+              "ws_p95": 82.70703125,
+              "ws_max": 82.80859375,
+              "private_p95": 61.45703125,
+              "private_max": 61.54296875
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 15.8412092999788,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22927.0234375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22892.34375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.588779714037658,
+            "pc_pct": 0.6323983095031381,
+            "ws_p95": 239.859375,
+            "ws_max": 244.55859375,
+            "private_p95": 178.1015625,
+            "private_max": 183.0859375
+          },
+          "disk_bytes": {
+            "*.sqlite*": 958464,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.3205421332051674,
+              "pc_pct": 0.6100451777670973,
+              "ws_p95": 109.6484375,
+              "ws_max": 115.5390625,
+              "private_p95": 88.54296875,
+              "private_max": 94.44921875
+            },
+            "Watchdog": {
+              "core_pct": 0.057293463867134,
+              "pc_pct": 0.004774455322261167,
+              "ws_p95": 48.46484375,
+              "ws_max": 48.46484375,
+              "private_p95": 29.09765625,
+              "private_max": 29.09765625
+            },
+            "Dashboard": {
+              "core_pct": 0.210944116965357,
+              "pc_pct": 0.01757867641377975,
+              "ws_p95": 82.59375,
+              "ws_max": 82.80078125,
+              "private_p95": 61.4140625,
+              "private_max": 61.58984375
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 7.588779714037658,
+        "pc_pct": 0.6323983095031381,
+        "ws_p95": 240.5234375,
+        "ws_max": 245.2734375,
+        "private_p95": 179.55078125,
+        "private_max": 183.81640625
+      },
+      "pc_ok": null,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "Jinja2": "3.1.6",
+        "keyring": "25.7.0",
+        "MarkupSafe": "3.0.4",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "python-multipart": "0.0.37",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "profile": {
+      "cpu": {
+        "sync.tick/_open_load": 1.03125,
+        "sync.tick/_flush": 0.015625,
+        "sync.tick/_commit": 0.0625,
+        "sync.tick/_close_worker": 0.421875,
+        "other/_open_load": 0.078125,
+        "other/_flush": 0.0,
+        "other/_commit": 0.0,
+        "other/_close_worker": 0.03125,
+        "control.tick/_open_load": 0.21875,
+        "control.tick/_flush": 0.0,
+        "control.tick/_commit": 0.03125,
+        "control.tick/_close_worker": 0.046875,
+        "bot.send_once/_open_load": 0.03125,
+        "bot.send_once/_close_worker": 0.0,
+        "bot.process_once/_open_load": 0.046875,
+        "bot.process_once/_close_worker": 0.015625,
+        "bot.notices_once/_open_load": 0.109375,
+        "bot.notices_once/_flush": 0.0,
+        "bot.notices_once/_commit": 0.0,
+        "bot.notices_once/_close_worker": 0.046875,
+        "bot.scheduled_once/_open_load": 0.03125,
+        "bot.scheduled_once/_flush": 0.0,
+        "bot.scheduled_once/_commit": 0.0,
+        "bot.scheduled_once/_close_worker": 0.03125,
+        "bot.poll_once/_open_load": 0.03125,
+        "bot.poll_once/_flush": 0.0,
+        "bot.poll_once/_commit": 0.0,
+        "bot.poll_once/_close_worker": 0.0,
+        "sync.synchronize/_open_load": 0.0625,
+        "sync.synchronize/_flush": 0.0,
+        "sync.synchronize/_commit": 0.015625,
+        "sync.synchronize/_close_worker": 0.03125
+      },
+      "wall": {
+        "sync.tick/_open_load": 1.4795954994042404,
+        "sync.tick/_flush": 0.13850639964221045,
+        "sync.tick/_commit": 0.3478656001971103,
+        "sync.tick/_close_worker": 0.9191187992691994,
+        "other/_open_load": 0.13478860002942383,
+        "other/_flush": 0.018707500130403787,
+        "other/_commit": 0.06850639986805618,
+        "other/_close_worker": 0.11272179987281561,
+        "control.tick/_open_load": 0.30429369979538023,
+        "control.tick/_flush": 0.01879010011907667,
+        "control.tick/_commit": 0.06662379985209554,
+        "control.tick/_close_worker": 0.18460650043562055,
+        "bot.send_once/_open_load": 0.09611739992396906,
+        "bot.send_once/_close_worker": 0.042752800101879984,
+        "bot.process_once/_open_load": 0.09971410006983206,
+        "bot.process_once/_close_worker": 0.04251220001606271,
+        "bot.notices_once/_open_load": 0.07528140005888417,
+        "bot.notices_once/_flush": 0.00995820009848103,
+        "bot.notices_once/_commit": 0.041506300040055066,
+        "bot.notices_once/_close_worker": 0.060090099927037954,
+        "bot.scheduled_once/_open_load": 0.08506959985243157,
+        "bot.scheduled_once/_flush": 0.010066499933600426,
+        "bot.scheduled_once/_commit": 0.03764820005744696,
+        "bot.scheduled_once/_close_worker": 0.05986159999156371,
+        "bot.poll_once/_open_load": 0.02242250001290813,
+        "bot.poll_once/_flush": 0.0013290999922901392,
+        "bot.poll_once/_commit": 0.010162399907130748,
+        "bot.poll_once/_close_worker": 0.013058300071861595,
+        "sync.synchronize/_open_load": 0.05037969985278323,
+        "sync.synchronize/_flush": 0.004933599848300219,
+        "sync.synchronize/_commit": 0.01670789998024702,
+        "sync.synchronize/_close_worker": 0.03507199988234788
+      },
+      "n": {
+        "sync.tick/_open_load": 602,
+        "sync.tick/_flush": 422,
+        "sync.tick/_commit": 241,
+        "sync.tick/_close_worker": 1022,
+        "other/_open_load": 61,
+        "other/_flush": 61,
+        "other/_commit": 61,
+        "other/_close_worker": 122,
+        "control.tick/_open_load": 120,
+        "control.tick/_flush": 60,
+        "control.tick/_commit": 60,
+        "control.tick/_close_worker": 180,
+        "bot.send_once/_open_load": 32,
+        "bot.send_once/_close_worker": 32,
+        "bot.process_once/_open_load": 32,
+        "bot.process_once/_close_worker": 32,
+        "bot.notices_once/_open_load": 32,
+        "bot.notices_once/_flush": 32,
+        "bot.notices_once/_commit": 32,
+        "bot.notices_once/_close_worker": 64,
+        "bot.scheduled_once/_open_load": 32,
+        "bot.scheduled_once/_flush": 32,
+        "bot.scheduled_once/_commit": 32,
+        "bot.scheduled_once/_close_worker": 64,
+        "bot.poll_once/_open_load": 8,
+        "bot.poll_once/_flush": 4,
+        "bot.poll_once/_commit": 4,
+        "bot.poll_once/_close_worker": 12,
+        "sync.synchronize/_open_load": 21,
+        "sync.synchronize/_flush": 15,
+        "sync.synchronize/_commit": 15,
+        "sync.synchronize/_close_worker": 36
+      },
+      "seconds": 65.00069250003435,
+      "process_cpu": 4.546875
+    },
+    "load": [
+      {
+        "replays": [
+          {
+            "attempts": 2,
+            "boundary": 550.2344000269659,
+            "reconcile": 1946.9675000291318,
+            "stop_checks": [
+              243.80870000459254,
+              255.39179996121675
+            ],
+            "restart": 977.7065000380389,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 550.0815000268631,
+            "reconcile": 1969.1899999743327,
+            "stop_checks": [
+              240.05620001116768,
+              259.6672999789007
+            ],
+            "restart": 965.6088000047021,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 552.6599999866448,
+            "reconcile": 1965.1718999957666,
+            "stop_checks": [
+              249.1250999737531,
+              247.01280001318082
+            ],
+            "restart": 969.4944000220858,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          }
+        ],
+        "latency": {
+          "boundary": {
+            "n": 3,
+            "p95_ms": 552.6599999866448,
+            "max_ms": 552.6599999866448
+          },
+          "reconcile": {
+            "n": 3,
+            "p95_ms": 1969.1899999743327,
+            "max_ms": 1969.1899999743327
+          },
+          "restart": {
+            "n": 3,
+            "p95_ms": 977.7065000380389,
+            "max_ms": 977.7065000380389
+          }
+        },
+        "stop_latency": {
+          "n": 6,
+          "p95_ms": 259.6672999789007,
+          "max_ms": 259.6672999789007
+        }
+      },
+      {
+        "old": 0,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "receipt_batches": [
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ],
+        "begin": {
+          "n": 5,
+          "p95_ms": 0.007700000423938036,
+          "max_ms": 0.007700000423938036
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 6.950900016818196,
+          "max_ms": 6.950900016818196
+        },
+        "driver_peak_mib": 98.796875
+      },
+      {
+        "old": 0,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ]
+        ],
+        "receipt_batches": [
+          [
+            192,
+            192
+          ],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 5,
+          "p95_ms": 0.007599999662488699,
+          "max_ms": 0.007599999662488699
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 61.6065000067465,
+          "max_ms": 61.6065000067465
+        },
+        "driver_peak_mib": 100.953125
+      },
+      {
+        "old": 10000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "receipt_batches": [
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ],
+        "begin": {
+          "n": 5,
+          "p95_ms": 0.009300012607127428,
+          "max_ms": 0.009300012607127428
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 8.265299955382943,
+          "max_ms": 8.265299955382943
+        },
+        "driver_peak_mib": 101.609375
+      },
+      {
+        "old": 10000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ]
+        ],
+        "receipt_batches": [
+          [
+            192,
+            192
+          ],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 5,
+          "p95_ms": 0.009600014891475439,
+          "max_ms": 0.009600014891475439
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 66.1102999583818,
+          "max_ms": 66.1102999583818
+        },
+        "driver_peak_mib": 103.3359375
+      },
+      {
+        "old": 100000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "receipt_batches": [
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ],
+        "begin": {
+          "n": 5,
+          "p95_ms": 0.007700000423938036,
+          "max_ms": 0.007700000423938036
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 15.869800001382828,
+          "max_ms": 15.869800001382828
+        },
+        "driver_peak_mib": 104.19140625
+      },
+      {
+        "old": 100000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ],
+          [
+            1001,
+            1
+          ]
+        ],
+        "receipt_batches": [
+          [
+            192,
+            192
+          ],
+          [],
+          [],
+          [],
+          []
+        ],
+        "begin": {
+          "n": 5,
+          "p95_ms": 0.011200027074664831,
+          "max_ms": 0.011200027074664831
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 94.91659997729585,
+          "max_ms": 94.91659997729585
+        },
+        "driver_peak_mib": 105.2734375
+      }
+    ],
+    "safety": {
+      "db": {
+        "healthy": [
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 7,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 49.480299989227206
+          }
+        ],
+        "open": [
+          {
+            "stages": {
+              "before_begin": 1
+            },
+            "ms": 3.222599974833429
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 10.746799991466105
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 2,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 13.722999952733517
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 3,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 22.60349999414757
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 4,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 25.049899995792657
+          },
+          {
+            "stages": {
+              "before_begin": 6,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 29.16380000533536
+          },
+          {
+            "stages": {
+              "before_begin": 7,
+              "before_load": 6,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 33.59649999765679
+          },
+          {
+            "stages": {
+              "before_begin": 8,
+              "before_load": 7,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 38.69950002990663
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 8,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 39.78649998316541
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 6,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 46.661100001074374
+          }
+        ],
+        "write": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1
+            },
+            "ms": 3.9967999910004437
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 9.864000021480024
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 2,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 14.117999991867691
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 3,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 20.482500025536865
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 4,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 26.52950002811849
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 41.08910000650212
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 6,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 47.58650000439957
+          }
+        ],
+        "unknown": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 5.828399967867881
+          }
+        ]
+      },
+      "notices": "f054cfbac98364817b939bd5df8e6d77b4789d9cca6f941e49fe339a17ccc88a",
+      "replay": [
+        {
+          "attempts": 2,
+          "boundary": 548.5128000145778,
+          "reconcile": 1972.0636999700218,
+          "stop_checks": [
+            244.9870000127703,
+            254.02669998584315
+          ],
+          "restart": 956.6286000190303,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 541.9967000489123,
+          "reconcile": 1951.3164999661967,
+          "stop_checks": [
+            242.8524999995716,
+            257.2683000471443
+          ],
+          "restart": 963.1066999863833,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 541.6609999956563,
+          "reconcile": 1956.581800011918,
+          "stop_checks": [
+            248.32499999320135,
+            257.7199999941513
+          ],
+          "restart": 966.3971000118181,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 548.6569000058807,
+          "reconcile": 1946.474099997431,
+          "stop_checks": [
+            245.48790004337206,
+            258.36039998102933
+          ],
+          "restart": 972.5347000057809,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 550.2844000002369,
+          "reconcile": 1952.729000011459,
+          "stop_checks": [
+            244.10320003516972,
+            254.22840000828728
+          ],
+          "restart": 983.594199991785,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 541.978300025221,
+          "reconcile": 1955.9697000076994,
+          "stop_checks": [
+            244.7606999776326,
+            254.03980002738535
+          ],
+          "restart": 976.6424000263214,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 547.05880000256,
+          "reconcile": 2038.6678000213578,
+          "stop_checks": [
+            258.5770000005141,
+            282.7436999650672
+          ],
+          "restart": 1027.1069000009447,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 543.9113000174984,
+          "reconcile": 1977.4705999880098,
+          "stop_checks": [
+            245.98980002338067,
+            261.1571000306867
+          ],
+          "restart": 996.0538999876007,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 540.8412999822758,
+          "reconcile": 1954.3744000256993,
+          "stop_checks": [
+            244.3397999741137,
+            254.9956999719143
+          ],
+          "restart": 962.8223000327125,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 540.8157999627292,
+          "reconcile": 1941.709999984596,
+          "stop_checks": [
+            242.44489998091012,
+            256.89359998796135
+          ],
+          "restart": 968.6700999736786,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 540.1095999986865,
+          "reconcile": 1965.2351000113413,
+          "stop_checks": [
+            242.95700003858656,
+            254.1450000135228
+          ],
+          "restart": 966.8567999615334,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 546.8626000219956,
+          "reconcile": 1945.3770999680273,
+          "stop_checks": [
+            244.1980000003241,
+            256.3054999918677
+          ],
+          "restart": 967.0201999833807,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        }
+      ]
+    },
+    "repeat": {
+      "db": {
+        "healthy": [
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 7,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 47.94149997178465
+          }
+        ],
+        "open": [
+          {
+            "stages": {
+              "before_begin": 1
+            },
+            "ms": 3.2556999940425158
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 10.188599990215153
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 2,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 13.505999988410622
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 3,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 20.222800027113408
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 4,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 30.191199970431626
+          },
+          {
+            "stages": {
+              "before_begin": 6,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 31.733900017570704
+          },
+          {
+            "stages": {
+              "before_begin": 7,
+              "before_load": 6,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 33.87879999354482
+          },
+          {
+            "stages": {
+              "before_begin": 8,
+              "before_load": 7,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 36.420200020074844
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 8,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 42.531399987638
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 6,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 47.43249999592081
+          }
+        ],
+        "write": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1
+            },
+            "ms": 4.034600045997649
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 10.112899995874614
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 2,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 13.93010001629591
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 3,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 20.892800006549805
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 4,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 26.425499992910773
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 42.386500048451126
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 6,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 48.673000012058765
+          }
+        ],
+        "unknown": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 6.109700014349073
+          }
+        ]
+      },
+      "notices": "f054cfbac98364817b939bd5df8e6d77b4789d9cca6f941e49fe339a17ccc88a",
+      "replay": [
+        {
+          "attempts": 2,
+          "boundary": 540.2285000309348,
+          "reconcile": 1942.6713000284508,
+          "stop_checks": [
+            248.04989999393,
+            253.6040999693796
+          ],
+          "restart": 966.5829999721609,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 552.300599985756,
+          "reconcile": 1958.0004999879748,
+          "stop_checks": [
+            240.87039998266846,
+            248.9936999627389
+          ],
+          "restart": 965.133199992124,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 646.4198000030592,
+          "reconcile": 2102.3295000195503,
+          "stop_checks": [
+            249.09040000056848,
+            257.4900999898091
+          ],
+          "restart": 962.6737000071444,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 546.042200003285,
+          "reconcile": 1968.9636999974027,
+          "stop_checks": [
+            244.1429999889806,
+            251.2476000119932
+          ],
+          "restart": 976.450800022576,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 543.6282000155188,
+          "reconcile": 1983.4403000422753,
+          "stop_checks": [
+            246.2218999862671,
+            260.0842000101693
+          ],
+          "restart": 967.6335999974981,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 543.751000019256,
+          "reconcile": 1965.2590000187047,
+          "stop_checks": [
+            246.58560001989827,
+            251.36210001073778
+          ],
+          "restart": 968.6912000179291,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 547.4942000000738,
+          "reconcile": 1971.2367999600247,
+          "stop_checks": [
+            242.6178000168875,
+            257.5317000155337
+          ],
+          "restart": 973.7611999735236,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 546.6556999599561,
+          "reconcile": 1964.5748999901116,
+          "stop_checks": [
+            247.92350002098829,
+            255.43520000064746
+          ],
+          "restart": 989.4259999855421,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 559.475299960468,
+          "reconcile": 1961.4935999852605,
+          "stop_checks": [
+            244.60740003269166,
+            257.3930000071414
+          ],
+          "restart": 972.461600031238,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 549.3965999921784,
+          "reconcile": 1962.1883999789134,
+          "stop_checks": [
+            240.20900001050904,
+            256.26629998441786
+          ],
+          "restart": 985.4345999774523,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 541.3769000442699,
+          "reconcile": 1953.828900004737,
+          "stop_checks": [
+            242.7752999938093,
+            257.15999997919425
+          ],
+          "restart": 968.3757000020705,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 544.5850000251085,
+          "reconcile": 1943.8440999947488,
+          "stop_checks": [
+            246.54239998199046,
+            255.7999999844469
+          ],
+          "restart": 957.1913999971002,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        }
+      ]
+    },
+    "reverse": {
+      "db": {
+        "healthy": [
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 7,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 50.54610001388937
+          }
+        ],
+        "open": [
+          {
+            "stages": {
+              "before_begin": 1
+            },
+            "ms": 3.3036000095307827
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 10.892700054682791
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 2,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 14.083400019444525
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 3,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 20.911599975079298
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 4,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 27.389900002162904
+          },
+          {
+            "stages": {
+              "before_begin": 6,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 30.22899996722117
+          },
+          {
+            "stages": {
+              "before_begin": 7,
+              "before_load": 6,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 33.789999957662076
+          },
+          {
+            "stages": {
+              "before_begin": 8,
+              "before_load": 7,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 38.7590000173077
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 8,
+              "before_flush": 5,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 44.63740001665428
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 6,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 46.67170002358034
+          }
+        ],
+        "write": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1
+            },
+            "ms": 4.179099982138723
+          },
+          {
+            "stages": {
+              "before_begin": 2,
+              "before_load": 2,
+              "before_flush": 2,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 10.193000023718923
+          },
+          {
+            "stages": {
+              "before_begin": 3,
+              "before_load": 3,
+              "before_flush": 3,
+              "before_commit": 2,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 14.383899979293346
+          },
+          {
+            "stages": {
+              "before_begin": 4,
+              "before_load": 4,
+              "before_flush": 4,
+              "before_commit": 3,
+              "commit": 2,
+              "after_commit": 2
+            },
+            "ms": 21.002600027713925
+          },
+          {
+            "stages": {
+              "before_begin": 5,
+              "before_load": 5,
+              "before_flush": 5,
+              "before_commit": 4,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 26.66869998211041
+          },
+          {
+            "stages": {
+              "before_begin": 9,
+              "before_load": 9,
+              "before_flush": 6,
+              "before_commit": 5,
+              "commit": 3,
+              "after_commit": 3
+            },
+            "ms": 42.51070000464097
+          },
+          {
+            "stages": {
+              "before_begin": 10,
+              "before_load": 10,
+              "before_flush": 7,
+              "before_commit": 6,
+              "commit": 4,
+              "after_commit": 4
+            },
+            "ms": 61.27899995772168
+          }
+        ],
+        "unknown": [
+          {
+            "stages": {
+              "before_begin": 1,
+              "before_load": 1,
+              "before_flush": 1,
+              "before_commit": 1,
+              "commit": 1,
+              "after_commit": 1
+            },
+            "ms": 5.669000034686178
+          }
+        ]
+      },
+      "notices": "f054cfbac98364817b939bd5df8e6d77b4789d9cca6f941e49fe339a17ccc88a",
+      "replay": [
+        {
+          "attempts": 2,
+          "boundary": 552.1371000213549,
+          "reconcile": 1964.439500006847,
+          "stop_checks": [
+            247.42729996796697,
+            254.6283000265248
+          ],
+          "restart": 972.2186999861151,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 553.4600000246428,
+          "reconcile": 1976.4890999649651,
+          "stop_checks": [
+            244.32210001396015,
+            261.16140000522137
+          ],
+          "restart": 966.873699973803,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 545.1277000247501,
+          "reconcile": 1981.6492999671027,
+          "stop_checks": [
+            251.2460999423638,
+            258.5947000188753
+          ],
+          "restart": 976.91109997686,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 549.9212999711744,
+          "reconcile": 1944.572199950926,
+          "stop_checks": [
+            247.49249999877065,
+            256.1810000333935
+          ],
+          "restart": 970.2165999915451,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 567.2951000160538,
+          "reconcile": 1961.2429999979213,
+          "stop_checks": [
+            252.12050002301112,
+            252.53439997322857
+          ],
+          "restart": 978.5924999741837,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 549.672199995257,
+          "reconcile": 1990.3670000494458,
+          "stop_checks": [
+            244.29499998223037,
+            259.98999999137595
+          ],
+          "restart": 961.1003000172786,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 555.1412999629974,
+          "reconcile": 1974.8888000031002,
+          "stop_checks": [
+            243.55710000963882,
+            263.1666000233963
+          ],
+          "restart": 986.6066999966279,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 552.0898000104353,
+          "reconcile": 1971.1258999886923,
+          "stop_checks": [
+            244.68020000495017,
+            255.5092999828048
+          ],
+          "restart": 955.0504999933764,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 550.6799000431783,
+          "reconcile": 1947.1447999821976,
+          "stop_checks": [
+            243.78279998200014,
+            255.0755999982357
+          ],
+          "restart": 972.4871999933384,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 549.3501999881119,
+          "reconcile": 1974.6402999735437,
+          "stop_checks": [
+            251.7636000411585,
+            261.9118999573402
+          ],
+          "restart": 967.0740999863483,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 548.1873999815434,
+          "reconcile": 1985.1954000187106,
+          "stop_checks": [
+            248.24649997754022,
+            263.3927999995649
+          ],
+          "restart": 996.4391000103205,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        },
+        {
+          "attempts": 2,
+          "boundary": 544.92230003234,
+          "reconcile": 1957.8555999905802,
+          "stop_checks": [
+            249.3384000263177,
+            254.17860003653914
+          ],
+          "restart": 973.6138000153005,
+          "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+        }
+      ]
+    }
+  }
+}

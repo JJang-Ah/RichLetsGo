@@ -5,6 +5,7 @@ import ctypes as ct
 import json
 import sys
 import tempfile
+from contextlib import ExitStack
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -93,8 +94,21 @@ async def notifications(folder, old, recent):
         loads.append([len(u.state.fills), len(u._recovery_keys)])
 
     latencies = []
-    with patch.object(sqlite.SqliteUnitOfWork, "_open_load", instrument):
+    batches: list[list[int]] = []
+    lookup = getattr(sqlite.SqliteUnitOfWork, "archived_outbox_keys", None)
+
+    async def counted(u, keys):
+        batches[-1].append(len(keys))
+        return await lookup(u, keys)
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(sqlite.SqliteUnitOfWork, "_open_load", instrument))
+        if lookup is not None:
+            stack.enter_context(
+                patch.object(sqlite.SqliteUnitOfWork, "archived_outbox_keys", counted)
+            )
         for _ in range(5):
+            batches.append([])
             t = perf_counter()
             await tg.scheduled_once()
             latencies.append(1000 * (perf_counter() - t))
@@ -108,6 +122,7 @@ async def notifications(folder, old, recent):
         recent=recent,
         queue=queued,
         loads=loads,
+        receipt_batches=batches,
         begin=distribution(locks[:-1]),
         enqueue=distribution(latencies),
     )

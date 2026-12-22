@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
+from itertools import batched
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TypeVar
@@ -469,10 +470,11 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
             raise
         return self
 
-    def _flush(self) -> None:
+    def _flush(self) -> bool:
         assert self._connection is not None
         connection = self._connection
         now = milliseconds(self.database.now())
+        initial = connection.total_changes
         self._hook("before_flush")
         assert self._baseline is not None
         for field, table in TABLES.items():
@@ -531,6 +533,9 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
                 )
                 if field in ("recovery_data", "recovery_archive"):
                     self._project_recovery(decode(key), value, now)
+        # Count domain DML only. Still exercise the write path on an empty tick:
+        # a read-only database must pause entries even before the next REST call.
+        changed = connection.total_changes != initial
         connection.execute(
             "INSERT INTO uow_commits VALUES (?,?,?)", (self.txn_id, self.database.account_id, now)
         )
@@ -541,6 +546,7 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
             if old not in self.database._file.unresolved:
                 connection.execute("DELETE FROM uow_commits WHERE txn_id=?", (old,))
         self._hook("before_commit")
+        return changed
 
     def _project_recovery(self, key: str, value: str, now: int) -> None:
         """Typed audit projections share the transaction with the existing M1 recovery API."""
@@ -639,19 +645,53 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
         self._hook("after_commit")
 
     async def commit(self) -> None:
-        _ = self.state  # reject double commit
-        future = self.database._submit(self._flush)
+        await self._finish(allow_empty_rollback=False)
+
+    async def archived_outbox_keys(self, keys: tuple[str, ...]) -> frozenset[str]:
+        # Only membership is needed. Read on the existing transaction's worker
+        # so an archived receipt is neither decoded nor staged as a new write.
+        _ = self.state
+
+        def lookup() -> frozenset[str]:
+            assert self._connection is not None
+            found: set[str] = set()
+            for batch in batched(keys, 500):
+                parameters = (self.database.account_id, *(encode(key) for key in batch))
+                marks = ",".join("?" for _ in batch)
+                for (key,) in self._connection.execute(
+                    f"SELECT key FROM recovery_archive WHERE account_id=? AND key IN ({marks})",
+                    parameters,
+                ):
+                    found.add(decode(key))
+            return frozenset(found)
+
         try:
-            await asyncio.shield(future)
+            return await self.database._submit(lookup)
+        except sqlite3.Error as error:
+            raise _storage_error(error) from error
+
+    async def commit_if_changed(self) -> None:
+        await self._finish(allow_empty_rollback=True)
+
+    async def _finish(self, *, allow_empty_rollback: bool) -> None:
+        _ = self.state  # reject double commit
+        flush_future = self.database._submit(self._flush)
+        try:
+            changed = await asyncio.shield(flush_future)
         except BaseException as error:
             try:
-                await _drain(future)
+                await _drain(flush_future)
             except BaseException:
                 pass
             await self._close()
             if isinstance(error, sqlite3.Error):
                 raise _storage_error(error) from error
             raise
+        if allow_empty_rollback and not changed:
+            # Only the probe marker and housekeeping are staged. No COMMIT was
+            # submitted, so there is no outcome to resolve or publish.
+            await self.rollback()
+            return
         future = self.database._submit(self._commit)
         try:
             await asyncio.shield(future)
