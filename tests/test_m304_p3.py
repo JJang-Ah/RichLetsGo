@@ -53,7 +53,7 @@ def test_v1_identity_migration_preserves_legacy_rows(tmp_path):
         assert c.execute("SELECT * FROM command_identities").fetchall() == [
             ("acct", "telegram", "legacy", "legacy")
         ]
-        assert c.execute("SELECT version FROM schema_version").fetchall() == [(2,)]
+        assert c.execute("SELECT version FROM schema_version").fetchall() == [(3,)]
     finally:
         c.close()
 
