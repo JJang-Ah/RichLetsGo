@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from importlib.resources import files
-from itertools import batched
+from itertools import batched, islice
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TypeVar
@@ -35,6 +35,7 @@ from .schema import TABLES, VERSION
 from .working_set import signal_time, working_set
 
 T = TypeVar("T")
+COMMIT_PRUNE_BATCH = 256
 
 
 def statements(script: str) -> list[str]:
@@ -205,18 +206,24 @@ class SqliteDatabase(InMemoryDatabase):
                         "INSERT INTO meta VALUES ('account_id',?)", (self.account_id,)
                     )
                 version = connection.execute("SELECT version FROM schema_version").fetchall()
-                if version == [(1,)]:
+                for target, filename in (
+                    (2, "V002__command_identities.sql"),
+                    (3, "V003__commit_retention.sql"),
+                ):
+                    if version != [(target - 1,)]:
+                        continue
                     script = (
                         files("richletsgo.storage")
-                        .joinpath("migrations/V002__command_identities.sql")
+                        .joinpath("migrations/" + filename)
                         .read_text(encoding="utf-8")
                     )
                     for statement in statements(script):
                         connection.execute(statement)
                     connection.execute(
-                        "UPDATE schema_version SET version=2,applied_at=?",
-                        (milliseconds(self.now()),),
+                        "UPDATE schema_version SET version=?,applied_at=?",
+                        (target, milliseconds(self.now())),
                     )
+                    version = [(target,)]
                 self._verify(connection)
                 connection.commit()
             finally:
@@ -344,6 +351,22 @@ def _rows(state: _State, field: str) -> dict[str, str]:
     return {encode(i): encode(v) for i, v in enumerate(value)}
 
 
+def _comparison_rows(
+    baseline: _State, current: _State, field: str
+) -> tuple[dict[str, str], dict[str, str]]:
+    # Recovery keys and payloads are already immutable strings. Compare them
+    # before JSON wrapping, retaining every record for replay and funding.
+    if field in ("recovery_data", "recovery_archive"):
+        previous: dict[str, str] = getattr(baseline, field)
+        updated: dict[str, str] = getattr(current, field)
+        if previous == updated:
+            return {}, {}
+        removed = {encode(k): encode(v) for k, v in previous.items() if k not in updated}
+        changed = {encode(k): encode(v) for k, v in updated.items() if previous.get(k) != v}
+        return removed, changed
+    return _rows(baseline, field), _rows(current, field)
+
+
 class SqliteUnitOfWork(InMemoryUnitOfWork):
     database: SqliteDatabase
 
@@ -351,7 +374,7 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
         super().__init__(database)
         self.txn_id = uuid4().hex
         self._connection: sqlite3.Connection | None = None
-        self._baseline = _State()
+        self._baseline: _State | None = None
         self._recovery_keys = recovery_keys
 
     @property
@@ -478,7 +501,7 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
         self._hook("before_flush")
         assert self._baseline is not None
         for field, table in TABLES.items():
-            before, after = _rows(self._baseline, field), _rows(self.state, field)
+            before, after = _comparison_rows(self._baseline, self.state, field)
             for key in before.keys() - after.keys():
                 connection.execute(
                     f"DELETE FROM {table} WHERE account_id=? AND key=?",
@@ -540,11 +563,22 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
             "INSERT INTO uow_commits VALUES (?,?,?)", (self.txn_id, self.database.account_id, now)
         )
         cutoff = now - self.database.working_set_days * 86_400_000
-        for (old,) in connection.execute(
-            "SELECT txn_id FROM uow_commits WHERE committed_at<?", (cutoff,)
-        ).fetchall():
-            if old not in self.database._file.unresolved:
-                connection.execute("DELETE FROM uow_commits WHERE txn_id=?", (old,))
+        # Keep unresolved outcomes across accounts. Skip them before applying
+        # the batch limit so a prefix of pending markers cannot starve expiry.
+        pending = self.database._file.unresolved
+        cursor = connection.execute(
+            "SELECT txn_id FROM uow_commits WHERE committed_at<? "
+            "ORDER BY committed_at, txn_id LIMIT ?",
+            (cutoff, COMMIT_PRUNE_BATCH + len(pending)),
+        )
+        try:
+            expired = list(
+                islice((row for row in cursor if row[0] not in pending), COMMIT_PRUNE_BATCH)
+            )
+        finally:
+            cursor.close()
+        if expired:
+            connection.executemany("DELETE FROM uow_commits WHERE txn_id=?", expired)
         self._hook("before_commit")
         return changed
 
@@ -735,6 +769,9 @@ class SqliteUnitOfWork(InMemoryUnitOfWork):
             await _drain(self.database._submit(self._close_worker))
         finally:
             self._working = None
+            # Repositories reference their owner. Don't retain a full snapshot
+            # in that cycle until a future cyclic garbage collection.
+            self._baseline = None
 
     async def rollback(self) -> None:
         await self._close()

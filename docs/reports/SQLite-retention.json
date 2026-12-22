@@ -1,0 +1,104 @@
+{
+  "before": {
+    "trader": {
+      "ready_s": 16.786712599918246,
+      "checks": [
+        9,
+        30,
+        60,
+        60,
+        0
+      ],
+      "trader_private_minute_medians_mib": [
+        2803.951171875,
+        786.42578125,
+        1285.072265625,
+        1894.21484375,
+        1108.61328125,
+        758.828125,
+        595.322265625,
+        578.994140625,
+        893.955078125,
+        1816.408203125
+      ],
+      "trader_private_peak_mib": 3477.33203125,
+      "trader_ws_peak_mib": 3471.96484375,
+      "trader_private_end_mib": 2292.20703125,
+      "combined": {
+        "core_pct": 62.3177944980737,
+        "pc_pct": 5.193149541506142,
+        "ws_p95": 3054.1875,
+        "ws_max": 3523.625,
+        "private_p95": 3036.453125,
+        "private_max": 3509.82421875
+      }
+    },
+    "repeat": {
+      "commits": 100,
+      "median_ms": 116.34290002984926,
+      "max_ms": 126.01760006509721,
+      "pre_ws_peak_mib": 41.125,
+      "ws_peak_mib": 254.6484375,
+      "remaining_expired": 0
+    },
+    "expiry": {
+      "commits": 1,
+      "median_ms": 4352.832100004889,
+      "max_ms": 4352.832100004889,
+      "pre_ws_peak_mib": 40.96484375,
+      "ws_peak_mib": 274.3671875,
+      "remaining_expired": 1
+    }
+  },
+  "after": {
+    "trader": {
+      "ready_s": 16.53332120005507,
+      "checks": [
+        10,
+        30,
+        60,
+        60,
+        0
+      ],
+      "trader_private_minute_medians_mib": [
+        65.083984375,
+        66.326171875,
+        67.00390625,
+        68.19921875,
+        69.8125,
+        71.822265625,
+        71.486328125,
+        69.5859375,
+        70.37890625,
+        70.509765625
+      ],
+      "trader_private_peak_mib": 74.6953125,
+      "trader_ws_peak_mib": 94.75,
+      "trader_private_end_mib": 67.296875,
+      "combined": {
+        "core_pct": 27.56254099928175,
+        "pc_pct": 2.2968784166068126,
+        "ws_p95": 145.69921875,
+        "ws_max": 147.3359375,
+        "private_p95": 105.33984375,
+        "private_max": 107.51171875
+      }
+    },
+    "repeat": {
+      "commits": 100,
+      "median_ms": 26.084300072398037,
+      "max_ms": 31.407199916429818,
+      "pre_ws_peak_mib": 40.97265625,
+      "ws_peak_mib": 44.765625,
+      "remaining_expired": 0
+    },
+    "expiry": {
+      "commits": 1,
+      "median_ms": 10.322000016458333,
+      "max_ms": 10.322000016458333,
+      "pre_ws_peak_mib": 41.09765625,
+      "ws_peak_mib": 41.09765625,
+      "remaining_expired": 1599744
+    }
+  }
+}

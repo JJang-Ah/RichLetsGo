@@ -252,8 +252,10 @@ def cleanup(proc):
     proc.close()
 
 
-def trial(root, screen, warmup, duration):
+def trial(root, screen, warmup, duration, *, seed=None):
     path, cfg = prepare(root)
+    if seed is not None:
+        seed(cfg.storage.db_file)
     ctx = mp.get_context("spawn")
     stats = ctx.Array("i", 5)
     nonce = secrets.token_hex(32)
