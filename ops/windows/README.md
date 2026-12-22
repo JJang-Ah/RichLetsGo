@@ -21,12 +21,66 @@
 
 ## 누적 DB의 V003 적용 전 확인
 
-기존 V002 설치는 Trader를 다시 켜기 전에 서비스 계정으로 아래 절차를 진행한다. 신규 설치는 DB를 처음 준비할 때 현재 패키지의 migrate를 실행한다. 서비스 시작만으로는 스키마가 갱신되지 않는다.
+**editable 설치는 운영 checkout에서 `git pull`을 하기 전에 V002 백업과 별도 사본 검증을 끝낸다.** 이 안내는 먼저 GitHub 또는 별도 checkout에서 읽는다. 브랜치 전환도 실행 코드를 바꾼다. 이미 갱신했다면 V003으로 V002 백업을 시도하지 말고 보존한 V002 패키지와 그 환경을 사용한다. 신규 빈 DB는 현재 버전의 migrate로 준비한다.
 
-1. 환경·계좌·DB 경로와 쓸 수 있는 디스크 공간을 확인한다. 기존 DB는 파일이 실제로 있는지 확인한다. 운영 종료 절차에 따라 쓰기와 예약 작업이 없는 점검 시간을 확보한다. 이전 패키지와 설정, 보호 저널을 보존한다.
-2. **기존 버전**에서 `& $VenvPython -m richletsgo.storage backup --config $ConfigPath --account $AccountId`를 실행한다. 종료 코드 0과 백업의 integrity 결과 ok를 확인하고 별도 보관한다. 같은 날 백업 이름이 겹치지 않게 기존 사본도 먼저 보관한다.
-3. 검토·병합된 새 패키지로 교체하고 `& $VenvPython -m richletsgo.storage migrate --config $ConfigPath --account $AccountId`를 한 번 실행한다. V003은 커밋 시각 인덱스를 만들며 큰 DB에서 잠금 시간과 추가 공간이 필요하다. 실패하면 시작하지 않는다. 성공 뒤 새 버전의 backup으로 스키마·무결성을 확인한다.
-4. 되돌릴 때는 신규 쓰기 전이라면 모든 연결을 닫고 원본 DB와 WAL·SHM을 한 세트로 보존한다. 검증된 이전 백업을 이전 패키지와 함께 깨끗한 위치에 복원하고 경로·환경·계좌를 점검한다. 새 거래가 발생한 후에는 과거 백업을 덮어쓰지 말고 저널과 거래소 대조부터 진행한다. 버전 번호만 수동으로 변경하지 않는다.
+### 1. 자동 실행 차단과 기록 (관리자)
+
+1. 점검 시간을 확보하고 계좌·환경·기존 DB 파일 위치와 여유 공간을 확인한다. 기존 패키지 버전과 커밋, 설정, 보호 저널을 보존한다. 아래 운영 종료 절차대로 주문·보유·손절과 대체 감시를 먼저 확인한다.
+2. 재부팅 후에도 남는 점검 기록에 서비스 관리 창의 `RichLetsGo-Trader`, `RichLetsGo-Watchdog`, 설치된 경우 `RichLetsGo-Dashboard`의 **각각의 시작 유형과 현재 상태**를 적는다. 자동(지연된 시작)도 구분한다. 작업 스케줄러의 `RichLetsGo-SQLiteBackup` 사용 여부, 실행 시각과 상태도 기록한다. 없는 항목은 미설치로 표시한다.
+3. 예약 백업이 활성화돼 있으면 **사용 안 함**으로 바꾸고, 이미 실행 중이면 정상 완료와 결과를 확인한다. 실행 중인 백업을 강제 종료하지 않는다. 자동 또는 지연 자동 서비스는 **수동**으로 바꾼다. 기존 수동·사용 안 함은 그대로 둔다. 서비스 시작 유형만 바꿔도 현재 프로세스는 남는다. 화면, Trader, Watchdog 순으로 정상 중지하고 설치된 대상 모두 중지됨, 예약 백업 비활성 및 실행·대기 중 작업 없음, 다른 DB 쓰기 없음까지 확인한다.
+4. 점검 도중 재부팅하면 자동 실행 차단 상태와 마지막 완료 단계를 다시 확인한다. 실패·중단 시 차단을 유지한다. 새 코드가 V002 DB로 부팅을 반복하면 재시작 한도에 걸릴 수 있다.
+
+### 2. 구버전 백업 분리 (서비스 계정)
+
+백업 파일명은 UTC 날짜 기준 `demo-YYYY-MM-DD.sqlite`다. 같은 UTC 날짜의 V003 확인 백업이나 다음 날 03:15 KST 예약 백업이 같은 이름에 쓸 수 있다. 예를 들어 09:00 KST 이후 받은 백업은 다음 날 03:15 KST와 UTC 날짜가 같다. 기존 일일 백업도 보존할 필요가 있으면 이 명령을 실행하기 전에 따로 복사한다.
+
+구버전의 `$VenvPython`, `$ConfigPath`, `$AccountId`를 사용한다. `$VaultRoot`에는 저장소·운영 데이터·예약 백업 폴더 밖에 준비한 접근 제한 보관 폴더의 절대 경로를 지정한다. 새 PowerShell에서 실행한다면 변수를 다시 지정한다. **어느 단계든 실패하면 다음 단계로 넘어가지 않는다.**
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$vault = (Resolve-Path -LiteralPath $VaultRoot).Path
+$source = & $VenvPython -I -m richletsgo.storage backup --config $ConfigPath --account $AccountId
+if ($LASTEXITCODE -ne 0 -or @($source).Count -ne 1) { throw 'V002 backup failed' }
+$source = (Resolve-Path -LiteralPath $source).Path
+$proof = [IO.Path]::ChangeExtension($source, 'integrity.txt')
+if ((Get-Content -LiteralPath $proof -Raw).Trim() -cne 'ok') { throw 'integrity check failed' }
+$folder = Join-Path $vault ('pre-V003-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $folder
+$copy = Join-Path $folder ([IO.Path]::GetFileName($source))
+$expected = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
+[IO.File]::Copy($source, $copy, $false)
+[IO.File]::Copy($proof, [IO.Path]::ChangeExtension($copy, 'integrity.txt'), $false)
+if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -cne $expected -or
+    (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -cne $expected) {
+    throw 'V002 backup hash mismatch'
+}
+$expected | Set-Content -LiteralPath "$copy.sha256" -Encoding ascii
+Write-Output $copy, $expected
+```
+
+출력한 별도 보관 파일 경로와 SHA-256을 점검 기록에 남긴다. 복원 기준은 이 사본이다.
+
+### 3. 적용과 검증 (서비스 계정)
+
+이제 검토·병합된 패키지로 갱신한다. editable이면 이 시점에 운영 checkout을 갱신한다. 대상 환경과 기존 DB 경로를 재확인한다. V003은 커밋 시각 인덱스를 만들며 큰 DB에서는 추가 공간과 쓰기 잠금 시간이 필요하다. 다음 명령에서 `$copy`와 `$expected`는 2단계의 보관 경로와 해시다.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -cne $expected) { throw 'check V002 copy' }
+& $VenvPython -I -m richletsgo.storage migrate --config $ConfigPath --account $AccountId
+if ($LASTEXITCODE -ne 0) { throw 'V003 migration failed' }
+$current = & $VenvPython -I -m richletsgo.storage backup --config $ConfigPath --account $AccountId
+if ($LASTEXITCODE -ne 0 -or @($current).Count -ne 1) { throw 'V003 backup failed' }
+$proof = [IO.Path]::ChangeExtension($current, 'integrity.txt')
+if ((Get-Content -LiteralPath $proof -Raw).Trim() -cne 'ok') { throw 'V003 integrity check failed' }
+if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -cne $expected) { throw 'V002 copy changed' }
+```
+
+### 4. 복원과 자동 실행 원복
+
+- 실패 시 서비스와 예약 작업을 그대로 멈춰 둔다. 신규 거래나 운영 쓰기 전이라면 모든 연결을 닫고 현 DB와 WAL·SHM을 한 세트로 보존한다. 별도 사본을 기록한 해시와 대조한 뒤 이전 패키지와 함께 깨끗한 위치에 복원하고 경로·환경·계좌·무결성을 확인한다. 신규 거래가 발생했으면 과거 백업을 덮어쓰지 말고 저널과 거래소 대조부터 진행한다. 버전 번호만 수동으로 바꾸지 않는다.
+- 새 버전 검증 또는 이전 버전 복원 검증이 끝난 뒤 관리자가 점검 기록과 대조한다. 이번에 바꾼 서비스의 시작 유형만 원래 값으로 되돌리고, 원래 활성화된 예약 백업만 다시 사용으로 바꾼다. 놓친 예약 작업이 바로 실행될 수 있어 완료 상태와 다음 예약 시각을 확인한다. 누군가 별도로 바꾼 항목은 덮어쓰지 않는다.
+- 원래 중지된 서비스는 켜지 않는다. 재기동할 때는 별도 운영 승인과 점검 절차에 따라 Watchdog → Trader → 필요한 화면 순으로 확인한다. 시작 유형 원복은 다음 재부팅 때 자동 실행을 허용하므로 재기동 보류 중에는 자동 시작도 복원하지 말고 보류 사유를 기록한다.
 
 ## 등록 (관리자 PowerShell)
 
