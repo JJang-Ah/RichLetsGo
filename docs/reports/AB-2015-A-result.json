@@ -1,0 +1,343 @@
+{
+  "commit": "e4e67b7970c5b67131924b4b14d6691b226e1e78",
+  "spec_sha256": "85e8051579dfada56e13217414b2f88fa0fc07a52bd89139f29f9e7c353704ac",
+  "inputs": {
+    "XLB": "b7a9617bcf575b60446e85ca064ed4e054f350f2a48bf7543d513538bf08e5c6",
+    "XLE": "1d03c8212e94e51eb686cb06150203f0449bad96feca02af9a074400dad6f526",
+    "XLF": "7f946f214b5561316c65610c64c85a650f79e66e65019a6c32bd44ddc4e73f9e",
+    "XLI": "1d9cc4fa772c992fa28f821ea05dbb7064907bdfc7c2dc6e4395020975b838e1",
+    "XLK": "40f80d6dd38ed1752da515e7482bb561464b304c4ab0a57821862398bed421e1",
+    "XLP": "1fd18516ba1a477d31673edf914f09c6b6095d7f628842d7bf28163c0760373f",
+    "XLU": "aa52da5586f2c265254c265d8a41c4fa8816459a1f252a3ec2fa3680e051f7ca",
+    "XLV": "5c74acf5d27fa0ff370629f2358f5f2d95de7ebfc7cf95ae947b34e586483358",
+    "XLY": "1efda20d703aac573b1ebf22e318b17177cba175feee17e0e04d3a933fab185d"
+  },
+  "base": {
+    "final_equity": "5026.974067",
+    "cagr": -0.06061,
+    "max_drawdown": 0.560456,
+    "drawdown_peak": "2015-01-22",
+    "drawdown_trough": "2025-04-08",
+    "cagr_at_least_15pct": false,
+    "drawdown_at_most_20pct": false,
+    "both": false,
+    "worst_day": {
+      "day": "2020-03-16",
+      "return": -0.106703
+    },
+    "fills": 402,
+    "round_trip_turnover": 30.7832,
+    "costs": {
+      "fee": "228.3204",
+      "slippage": "622.6920",
+      "funding": "6386.7187"
+    },
+    "exposure_mean": 0.793676,
+    "exposure_max": 1.010378,
+    "lowest_cash_ratio": -0.010378,
+    "years": {
+      "2015": {
+        "return": -0.17342,
+        "fills": 38,
+        "round_trip_turnover": 3.2085
+      },
+      "2016": {
+        "return": -0.104744,
+        "fills": 32,
+        "round_trip_turnover": 3.7017
+      },
+      "2017": {
+        "return": 0.057873,
+        "fills": 40,
+        "round_trip_turnover": 1.4352
+      },
+      "2018": {
+        "return": -0.116172,
+        "fills": 40,
+        "round_trip_turnover": 2.906
+      },
+      "2019": {
+        "return": -0.020146,
+        "fills": 37,
+        "round_trip_turnover": 3.8869
+      },
+      "2020": {
+        "return": -0.133179,
+        "fills": 37,
+        "round_trip_turnover": 3.3923
+      },
+      "2021": {
+        "return": 0.100742,
+        "fills": 41,
+        "round_trip_turnover": 1.7634
+      },
+      "2022": {
+        "return": -0.13368,
+        "fills": 29,
+        "round_trip_turnover": 2.756
+      },
+      "2023": {
+        "return": -0.088828,
+        "fills": 19,
+        "round_trip_turnover": 1.8684
+      },
+      "2024": {
+        "return": 0.031303,
+        "fills": 40,
+        "round_trip_turnover": 1.9408
+      },
+      "2025": {
+        "return": -0.045375,
+        "fills": 49,
+        "round_trip_turnover": 3.924
+      }
+    },
+    "ledger_sha256": "701d6bf14e9c51e11bf4d6152ec7ead8525426c1c220cffbf770fa8c74be75c6"
+  },
+  "no_cost": {
+    "final_equity": "14786.734799",
+    "cagr": 0.036198,
+    "max_drawdown": 0.307431,
+    "drawdown_peak": "2020-02-19",
+    "drawdown_trough": "2020-03-23",
+    "cagr_at_least_15pct": false,
+    "drawdown_at_most_20pct": false,
+    "both": false,
+    "worst_day": {
+      "day": "2020-03-16",
+      "return": -0.10596
+    },
+    "fills": 402,
+    "round_trip_turnover": 30.6085,
+    "costs": {
+      "fee": "0.0000",
+      "slippage": "0.0000",
+      "funding": "0.0000"
+    },
+    "exposure_mean": 0.789949,
+    "exposure_max": 1.0,
+    "lowest_cash_ratio": -0.0,
+    "years": {
+      "2015": {
+        "return": -0.081285,
+        "fills": 38,
+        "round_trip_turnover": 3.19
+      },
+      "2016": {
+        "return": -0.029605,
+        "fills": 32,
+        "round_trip_turnover": 3.6855
+      },
+      "2017": {
+        "return": 0.186127,
+        "fills": 40,
+        "round_trip_turnover": 1.418
+      },
+      "2018": {
+        "return": -0.019829,
+        "fills": 40,
+        "round_trip_turnover": 2.8834
+      },
+      "2019": {
+        "return": 0.082667,
+        "fills": 37,
+        "round_trip_turnover": 3.8727
+      },
+      "2020": {
+        "return": -0.044738,
+        "fills": 37,
+        "round_trip_turnover": 3.3746
+      },
+      "2021": {
+        "return": 0.236219,
+        "fills": 41,
+        "round_trip_turnover": 1.7493
+      },
+      "2022": {
+        "return": -0.065973,
+        "fills": 29,
+        "round_trip_turnover": 2.7431
+      },
+      "2023": {
+        "return": -0.047605,
+        "fills": 19,
+        "round_trip_turnover": 1.8601
+      },
+      "2024": {
+        "return": 0.159893,
+        "fills": 40,
+        "round_trip_turnover": 1.9329
+      },
+      "2025": {
+        "return": 0.081441,
+        "fills": 49,
+        "round_trip_turnover": 3.8991
+      }
+    },
+    "ledger_sha256": "627d9a560ff2ac2b5931677ff898a055729b692da2cc5fe88e5fb2ec291d366a"
+  },
+  "no_funding": {
+    "final_equity": "13043.131058",
+    "cagr": 0.024446,
+    "max_drawdown": 0.30747,
+    "drawdown_peak": "2020-02-19",
+    "drawdown_trough": "2020-03-23",
+    "cagr_at_least_15pct": false,
+    "drawdown_at_most_20pct": false,
+    "both": false,
+    "worst_day": {
+      "day": "2020-03-16",
+      "return": -0.105961
+    },
+    "fills": 402,
+    "round_trip_turnover": 30.5557,
+    "costs": {
+      "fee": "356.0477",
+      "slippage": "971.0391",
+      "funding": "0.0000"
+    },
+    "exposure_mean": 0.789949,
+    "exposure_max": 1.0,
+    "lowest_cash_ratio": -0.0,
+    "years": {
+      "2015": {
+        "return": -0.093312,
+        "fills": 38,
+        "round_trip_turnover": 3.1858
+      },
+      "2016": {
+        "return": -0.044208,
+        "fills": 32,
+        "round_trip_turnover": 3.6781
+      },
+      "2017": {
+        "return": 0.179319,
+        "fills": 40,
+        "round_trip_turnover": 1.4138
+      },
+      "2018": {
+        "return": -0.031327,
+        "fills": 40,
+        "round_trip_turnover": 2.8797
+      },
+      "2019": {
+        "return": 0.065532,
+        "fills": 37,
+        "round_trip_turnover": 3.8663
+      },
+      "2020": {
+        "return": -0.057838,
+        "fills": 37,
+        "round_trip_turnover": 3.3701
+      },
+      "2021": {
+        "return": 0.227377,
+        "fills": 41,
+        "round_trip_turnover": 1.7461
+      },
+      "2022": {
+        "return": -0.076243,
+        "fills": 29,
+        "round_trip_turnover": 2.7381
+      },
+      "2023": {
+        "return": -0.054872,
+        "fills": 19,
+        "round_trip_turnover": 1.8574
+      },
+      "2024": {
+        "return": 0.150787,
+        "fills": 40,
+        "round_trip_turnover": 1.9289
+      },
+      "2025": {
+        "return": 0.064238,
+        "fills": 49,
+        "round_trip_turnover": 3.8915
+      }
+    },
+    "ledger_sha256": "ed45a62f8886ba65456e0b7067550e29fbe2cd62e3110bfda83dc473608771db"
+  },
+  "slippage_025": {
+    "final_equity": "4726.704567",
+    "cagr": -0.065855,
+    "max_drawdown": 0.58389,
+    "drawdown_peak": "2015-01-22",
+    "drawdown_trough": "2025-04-08",
+    "cagr_at_least_15pct": false,
+    "drawdown_at_most_20pct": false,
+    "both": false,
+    "worst_day": {
+      "day": "2020-03-16",
+      "return": -0.106702
+    },
+    "fills": 402,
+    "round_trip_turnover": 30.7561,
+    "costs": {
+      "fee": "222.0476",
+      "slippage": "1009.3074",
+      "funding": "6206.9612"
+    },
+    "exposure_mean": 0.793676,
+    "exposure_max": 1.010378,
+    "lowest_cash_ratio": -0.010378,
+    "years": {
+      "2015": {
+        "return": -0.178749,
+        "fills": 38,
+        "round_trip_turnover": 3.206
+      },
+      "2016": {
+        "return": -0.111378,
+        "fills": 32,
+        "round_trip_turnover": 3.698
+      },
+      "2017": {
+        "return": 0.05487,
+        "fills": 40,
+        "round_trip_turnover": 1.4335
+      },
+      "2018": {
+        "return": -0.121288,
+        "fills": 40,
+        "round_trip_turnover": 2.9039
+      },
+      "2019": {
+        "return": -0.027774,
+        "fills": 37,
+        "round_trip_turnover": 3.8833
+      },
+      "2020": {
+        "return": -0.139033,
+        "fills": 37,
+        "round_trip_turnover": 3.3899
+      },
+      "2021": {
+        "return": 0.096858,
+        "fills": 41,
+        "round_trip_turnover": 1.762
+      },
+      "2022": {
+        "return": -0.138364,
+        "fills": 29,
+        "round_trip_turnover": 2.7536
+      },
+      "2023": {
+        "return": -0.092245,
+        "fills": 19,
+        "round_trip_turnover": 1.8673
+      },
+      "2024": {
+        "return": 0.027331,
+        "fills": 40,
+        "round_trip_turnover": 1.9384
+      },
+      "2025": {
+        "return": -0.052863,
+        "fills": 49,
+        "round_trip_turnover": 3.9201
+      }
+    },
+    "ledger_sha256": "0f80d37be793a67611bf6adceced0b55a4ed73ea6c5c74edf3ad9acda6fdaf01"
+  }
+}
