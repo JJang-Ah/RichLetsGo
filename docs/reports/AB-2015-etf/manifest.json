@@ -1,0 +1,408 @@
+{
+  "fetched": "2026-12-22T10:37:46.687474+00:00",
+  "calendar": "exchange_calendars 4.13.2 XNYS",
+  "sessions": 3270,
+  "symbols": {
+    "XLB": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [
+        {
+          "day": "2025-12-05",
+          "numerator": 2.0,
+          "denominator": 1.0
+        }
+      ],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2019-10-23",
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3268,
+        "max_relative": 0.00015772502273929019,
+        "max_day": "2017-03-20",
+        "over_1pct": []
+      },
+      "sha256": "b7a9617bcf575b60446e85ca064ed4e054f350f2a48bf7543d513538bf08e5c6"
+    },
+    "XLE": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [
+        {
+          "day": "2025-12-05",
+          "numerator": 2.0,
+          "denominator": 1.0
+        }
+      ],
+      "cash_dividends_ignored": 53,
+      "second_source": {
+        "missing": [
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3269,
+        "max_relative": 0.0006600151186802569,
+        "max_day": "2017-03-20",
+        "over_1pct": []
+      },
+      "sha256": "1d03c8212e94e51eb686cb06150203f0449bad96feca02af9a074400dad6f526"
+    },
+    "XLF": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [
+        {
+          "day": "2016-09-19",
+          "numerator": 1231.0,
+          "denominator": 1000.0
+        }
+      ],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3269,
+        "max_relative": 0.0008659793814433318,
+        "max_day": "2017-03-20",
+        "over_1pct": []
+      },
+      "sha256": "7f946f214b5561316c65610c64c85a650f79e66e65019a6c32bd44ddc4e73f9e"
+    },
+    "XLI": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3269,
+        "max_relative": 0.00040274169652323495,
+        "max_day": "2016-02-10",
+        "over_1pct": []
+      },
+      "sha256": "1d9cc4fa772c992fa28f821ea05dbb7064907bdfc7c2dc6e4395020975b838e1"
+    },
+    "XLK": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [
+        {
+          "day": "2025-12-05",
+          "numerator": 2.0,
+          "denominator": 1.0
+        }
+      ],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3269,
+        "max_relative": 0.0005152956970196268,
+        "max_day": "2016-02-10",
+        "over_1pct": []
+      },
+      "sha256": "40f80d6dd38ed1752da515e7482bb561464b304c4ab0a57821862398bed421e1"
+    },
+    "XLP": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2019-10-23",
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3268,
+        "max_relative": 0.002276590524699938,
+        "max_day": "2016-04-20",
+        "over_1pct": []
+      },
+      "sha256": "1fd18516ba1a477d31673edf914f09c6b6095d7f628842d7bf28163c0760373f"
+    },
+    "XLU": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [
+        {
+          "day": "2025-12-05",
+          "numerator": 2.0,
+          "denominator": 1.0
+        }
+      ],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3269,
+        "max_relative": 0.00396746981141198,
+        "max_day": "2016-06-24",
+        "over_1pct": []
+      },
+      "sha256": "aa52da5586f2c265254c265d8a41c4fa8816459a1f252a3ec2fa3680e051f7ca"
+    },
+    "XLV": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [],
+      "cash_dividends_ignored": 53,
+      "second_source": {
+        "missing": [
+          "2019-10-23",
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3268,
+        "max_relative": 0.0012839877275504315,
+        "max_day": "2013-03-28",
+        "over_1pct": []
+      },
+      "sha256": "5c74acf5d27fa0ff370629f2358f5f2d95de7ebfc7cf95ae947b34e586483358"
+    },
+    "XLY": {
+      "rows": 3270,
+      "first": "2013-01-02",
+      "last": "2025-12-31",
+      "missing": [],
+      "rejections": [],
+      "adjusted_events": [
+        {
+          "day": "2025-12-05",
+          "numerator": 2.0,
+          "denominator": 1.0
+        }
+      ],
+      "cash_dividends_ignored": 52,
+      "second_source": {
+        "missing": [
+          "2023-04-06"
+        ],
+        "rejections": [],
+        "compared": 3269,
+        "max_relative": 0.00026254653309759586,
+        "max_day": "2016-06-24",
+        "over_1pct": []
+      },
+      "sha256": "1efda20d703aac573b1ebf22e318b17177cba175feee17e0e04d3a933fab185d"
+    }
+  },
+  "second_source_scaling": {
+    "XLF": "2014 rows divided by 1.231",
+    "XLB, XLE, XLK, XLU, XLY": "rows before 2025-12-05 divided by 2"
+  },
+  "exceptions": [
+    {
+      "symbol": "XLB",
+      "day": "2019-10-23",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLP",
+      "day": "2019-10-23",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLV",
+      "day": "2019-10-23",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLB",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLE",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLF",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLI",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLK",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLP",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLU",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLV",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    },
+    {
+      "symbol": "XLY",
+      "day": "2023-04-06",
+      "kind": "secondary_missing",
+      "approval": "AB-2015 implementation reading, before any P&L, for Codex review",
+      "reason": "CNBC has no row for this session"
+    }
+  ],
+  "raw_files": [
+    {
+      "file": "yahoo-XLB.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLB?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "dba1e621aba4e822ba2f07d9015b1201050a4a67c78c6d4caa5d77ca08093bd2"
+    },
+    {
+      "file": "cnbc-XLB.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLB/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "0bb8d7eb00144da0d91ed0dfa484bb82334bffd38b59139ad7af39b6a5137b0d"
+    },
+    {
+      "file": "yahoo-XLE.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLE?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "f803720dd57f7f84b759df9dedf229f351f54ed63216d27f777eb2d39879af5b"
+    },
+    {
+      "file": "cnbc-XLE.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLE/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "08e6e6b18e9251a74b0786d0eff108eec0dc06d5e2aaf2932e47da466bc31e1f"
+    },
+    {
+      "file": "yahoo-XLF.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLF?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "72680fb0d01fa45016ddd6156e226bc42077edf72f8d8afb4af771bdc1506a2a"
+    },
+    {
+      "file": "cnbc-XLF.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLF/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "ebea256a1d8dd2acd7d5795b2c5bf0e944fdd898d1d2dbd3afdd20ff180b2621"
+    },
+    {
+      "file": "yahoo-XLI.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLI?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "6a8977ad754ae74e8226a2cf7eaacd7db4f2c566ac3aa629fc7fca3222716a23"
+    },
+    {
+      "file": "cnbc-XLI.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLI/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "43132aa5ddb5c9984b6bf3c893a535b14f6d589ada6b680330d2aad85349e5d0"
+    },
+    {
+      "file": "yahoo-XLK.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLK?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "20a4c2d0763de267f0732ed9c7d54ec01f27511a915bac6a205ec4f1d99452d5"
+    },
+    {
+      "file": "cnbc-XLK.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLK/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "98b7a69faba1879d9fb69918c21880888ad4d0179c4fdbec5669f7a1cae4c72e"
+    },
+    {
+      "file": "yahoo-XLP.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLP?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "7d2f8855df18e8eb8030e7ae917803edaf4e3ffbeea9a7671618520373e8cb1e"
+    },
+    {
+      "file": "cnbc-XLP.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLP/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "2cce00b9fe6d53726a7401267f210e42abf7d7fd0a8978dba75f03d0dd1233f9"
+    },
+    {
+      "file": "yahoo-XLU.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLU?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "9dd96e75e50b372440c658baef31a00393c457d1ddd469801f88ed93e557b7e4"
+    },
+    {
+      "file": "cnbc-XLU.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLU/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "7654d6636f3813b2612dc31b8566581157b04ee966c74f734ceea662f8c868c4"
+    },
+    {
+      "file": "yahoo-XLV.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLV?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "93f331790b9b492ad2114065a5c919a7c323936fb4d87b5eafafa014e364fb97"
+    },
+    {
+      "file": "cnbc-XLV.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLV/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "6562321d03ed173cf514f1533a5f59eb7ae3d088d15271dad05c444e139e80c3"
+    },
+    {
+      "file": "yahoo-XLY.json",
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/XLY?period1=1356998400&period2=1767225600&interval=1d&events=div,split",
+      "sha256": "1f78e554aa5e2d74a015ab68a9fe0382e957f4aca7fc4ed521fc95c15dc3c0f0"
+    },
+    {
+      "file": "cnbc-XLY.json",
+      "url": "https://ts-api.cnbc.com/harmony/app/bars/XLY/1D/20130101000000/20260101000000/unadjusted/EST5EDT.json",
+      "sha256": "8ea6c63f396fb62105ea042f50ac3b21f7dc75432839cabb58e978528fcfdf9e"
+    }
+  ]
+}
