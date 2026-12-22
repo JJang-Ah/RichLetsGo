@@ -15,7 +15,7 @@ from uuid import uuid4
 import aiohttp
 import uvicorn
 
-from richletsgo.backtest.codec import digest, encode, primitive
+from richletsgo.canonical import digest, encode, primitive
 from richletsgo.config import AppConfig, load_config
 from richletsgo.control.runtime import build_control
 from richletsgo.domain import Environment

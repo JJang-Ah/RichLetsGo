@@ -14,7 +14,7 @@ from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
-from richletsgo.backtest.codec import primitive
+from richletsgo.canonical import primitive
 from richletsgo.domain import Clock, Environment, OrderPurpose, OrderState, StrategyId, Symbol
 from richletsgo.oms.journal import JournalRecord
 from richletsgo.oms.models import OrderRecord, confirm_not_found

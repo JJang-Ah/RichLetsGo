@@ -8,7 +8,6 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any
 
-from richletsgo.backtest.results import Trade
 from richletsgo.domain import enums, events, values
 from richletsgo.marketdata.models import Bar, Interval
 from richletsgo.oms import models as orders
@@ -16,6 +15,7 @@ from richletsgo.portfolio import models as portfolio
 from richletsgo.portfolio.signals import MarketSignal
 from richletsgo.risk import equity, records, resume
 from richletsgo.strategy.models import S1State, Trend
+from richletsgo.trade_ledger import Trade
 
 from . import contracts
 

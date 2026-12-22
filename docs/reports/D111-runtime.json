@@ -1,0 +1,2116 @@
+{
+  "baseline": "7d15987",
+  "candidate": "a07a8dd975d5050589b1e3eba4f92c33a867adbb",
+  "profile": {
+    "cpu": {
+      "sync.tick/_open_load": 1.34375,
+      "sync.tick/_flush": 0.015625,
+      "sync.tick/_commit": 0.1875,
+      "sync.tick/_close_worker": 0.65625,
+      "other/_open_load": 0.109375,
+      "other/_flush": 0.0,
+      "other/_commit": 0.03125,
+      "other/_close_worker": 0.15625,
+      "control.tick/_open_load": 0.296875,
+      "control.tick/_flush": 0.0,
+      "control.tick/_commit": 0.03125,
+      "control.tick/_close_worker": 0.09375,
+      "bot.send_once/_open_load": 0.046875,
+      "bot.send_once/_close_worker": 0.015625,
+      "bot.process_once/_open_load": 0.125,
+      "bot.process_once/_close_worker": 0.015625,
+      "bot.notices_once/_open_load": 0.09375,
+      "bot.notices_once/_flush": 0.0,
+      "bot.notices_once/_commit": 0.03125,
+      "bot.notices_once/_close_worker": 0.078125,
+      "bot.scheduled_once/_open_load": 0.078125,
+      "bot.scheduled_once/_close_worker": 0.0625,
+      "bot.scheduled_once/_flush": 0.0,
+      "bot.scheduled_once/_commit": 0.0,
+      "bot.poll_once/_open_load": 0.015625,
+      "bot.poll_once/_flush": 0.015625,
+      "bot.poll_once/_commit": 0.0,
+      "bot.poll_once/_close_worker": 0.0,
+      "sync.synchronize/_open_load": 0.046875,
+      "sync.synchronize/_flush": 0.0,
+      "sync.synchronize/_commit": 0.0,
+      "sync.synchronize/_close_worker": 0.015625
+    },
+    "wall": {
+      "sync.tick/_open_load": 1.9301672983565368,
+      "sync.tick/_flush": 0.1663273005397059,
+      "sync.tick/_commit": 0.6588795003481209,
+      "sync.tick/_close_worker": 1.3315302994451486,
+      "other/_open_load": 0.20224820013390854,
+      "other/_flush": 0.02261299960082397,
+      "other/_commit": 0.09291849995497614,
+      "other/_close_worker": 0.1488089996855706,
+      "control.tick/_open_load": 0.4052209000219591,
+      "control.tick/_flush": 0.02244179986882955,
+      "control.tick/_commit": 0.08642940013669431,
+      "control.tick/_close_worker": 0.2433562998776324,
+      "bot.send_once/_open_load": 0.11225530004594475,
+      "bot.send_once/_close_worker": 0.05242680013179779,
+      "bot.process_once/_open_load": 0.11659250006778166,
+      "bot.process_once/_close_worker": 0.05235559999709949,
+      "bot.notices_once/_open_load": 0.09362830000463873,
+      "bot.notices_once/_flush": 0.01259669999126345,
+      "bot.notices_once/_commit": 0.07199899991974235,
+      "bot.notices_once/_close_worker": 0.08120670018251985,
+      "bot.scheduled_once/_open_load": 0.2074955998104997,
+      "bot.scheduled_once/_close_worker": 0.1323435998056084,
+      "bot.scheduled_once/_flush": 0.01190030004363507,
+      "bot.scheduled_once/_commit": 0.049456699925940484,
+      "bot.poll_once/_open_load": 0.025829399935901165,
+      "bot.poll_once/_flush": 0.0013247999013401568,
+      "bot.poll_once/_commit": 0.00455310003599152,
+      "bot.poll_once/_close_worker": 0.012934700003825128,
+      "sync.synchronize/_open_load": 0.06729580007959157,
+      "sync.synchronize/_flush": 0.006138300115708262,
+      "sync.synchronize/_commit": 0.06638769991695881,
+      "sync.synchronize/_close_worker": 0.0699321998981759
+    },
+    "n": {
+      "sync.tick/_open_load": 590,
+      "sync.tick/_flush": 413,
+      "sync.tick/_commit": 413,
+      "sync.tick/_close_worker": 1003,
+      "other/_open_load": 60,
+      "other/_flush": 60,
+      "other/_commit": 60,
+      "other/_close_worker": 120,
+      "control.tick/_open_load": 118,
+      "control.tick/_flush": 59,
+      "control.tick/_commit": 59,
+      "control.tick/_close_worker": 177,
+      "bot.send_once/_open_load": 32,
+      "bot.send_once/_close_worker": 32,
+      "bot.process_once/_open_load": 32,
+      "bot.process_once/_close_worker": 32,
+      "bot.notices_once/_open_load": 32,
+      "bot.notices_once/_flush": 32,
+      "bot.notices_once/_commit": 32,
+      "bot.notices_once/_close_worker": 64,
+      "bot.scheduled_once/_open_load": 64,
+      "bot.scheduled_once/_close_worker": 96,
+      "bot.scheduled_once/_flush": 32,
+      "bot.scheduled_once/_commit": 32,
+      "bot.poll_once/_open_load": 7,
+      "bot.poll_once/_flush": 3,
+      "bot.poll_once/_commit": 3,
+      "bot.poll_once/_close_worker": 9,
+      "sync.synchronize/_open_load": 21,
+      "sync.synchronize/_flush": 15,
+      "sync.synchronize/_commit": 15,
+      "sync.synchronize/_close_worker": 36
+    },
+    "seconds": 65.44723019999219,
+    "process_cpu": 6.296875
+  },
+  "launcher_mib": 5.234375,
+  "before": {
+    "idle": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.28481380001176,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 11823.09375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 9796.140625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 9.468770970171285,
+            "pc_pct": 0.7890642475142737,
+            "ws_p95": 167.296875,
+            "ws_max": 175.87890625,
+            "private_p95": 125.92578125,
+            "private_max": 132.7421875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1167360,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 9.414083349056433,
+              "pc_pct": 0.7845069457547028,
+              "ws_p95": 113.7734375,
+              "ws_max": 120.6953125,
+              "private_p95": 93.3984375,
+              "private_max": 100.25
+            },
+            "Watchdog": {
+              "core_pct": 0.05468762111485065,
+              "pc_pct": 0.004557301759570888,
+              "ws_p95": 51.91796875,
+              "ws_max": 61.7109375,
+              "private_p95": 32.5625,
+              "private_max": 32.5625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.539710099983495,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10127.30859375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10432.70703125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.838559648716862,
+            "pc_pct": 0.7365466373930718,
+            "ws_p95": 253.90625,
+            "ws_max": 259.9140625,
+            "private_p95": 120.69921875,
+            "private_max": 126.7578125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1146880,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 8.781267865490058,
+              "pc_pct": 0.7317723221241715,
+              "ws_p95": 160.4921875,
+              "ws_max": 166.5,
+              "private_p95": 87.76953125,
+              "private_max": 93.828125
+            },
+            "Watchdog": {
+              "core_pct": 0.057291783226803464,
+              "pc_pct": 0.004774315268900289,
+              "ws_p95": 93.453125,
+              "ws_max": 93.453125,
+              "private_p95": 33.0,
+              "private_max": 33.0
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.533691100019496,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22661.33203125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22619.703125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.867201355452965,
+            "pc_pct": 0.6556001129544138,
+            "ws_p95": 160.84765625,
+            "ws_max": 166.3125,
+            "private_p95": 120.5546875,
+            "private_max": 126.28515625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1163264,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.82813878665727,
+              "pc_pct": 0.6523448988881059,
+              "ws_p95": 109.48828125,
+              "ws_max": 114.953125,
+              "private_p95": 88.38671875,
+              "private_max": 94.1171875
+            },
+            "Watchdog": {
+              "core_pct": 0.03906256879569496,
+              "pc_pct": 0.0032552140663079134,
+              "ws_p95": 51.40234375,
+              "ws_max": 51.40234375,
+              "private_p95": 32.23828125,
+              "private_max": 32.23828125
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 9.468770970171285,
+        "pc_pct": 0.7890642475142737,
+        "ws_p95": 253.90625,
+        "ws_max": 259.9140625,
+        "private_p95": 125.92578125,
+        "private_max": 132.7421875
+      },
+      "ws_ok": false,
+      "private_ok": false,
+      "pc_ok": true,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "Jinja2": "3.1.6",
+        "keyring": "25.7.0",
+        "MarkupSafe": "3.0.4",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "python-multipart": "0.0.37",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "screen": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.60316319996491,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 9363.078125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10145.77734375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 9.53919237292499,
+            "pc_pct": 0.7949326977437492,
+            "ws_p95": 386.69921875,
+            "ws_max": 389.7421875,
+            "private_p95": 181.78125,
+            "private_max": 187.4140625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1138688,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 9.338668809530171,
+              "pc_pct": 0.7782224007941809,
+              "ws_p95": 159.2109375,
+              "ws_max": 161.48828125,
+              "private_p95": 88.86328125,
+              "private_max": 95.359375
+            },
+            "Watchdog": {
+              "core_pct": 0.06250085092825547,
+              "pc_pct": 0.005208404244021289,
+              "ws_p95": 92.6875,
+              "ws_max": 92.6875,
+              "private_p95": 32.2265625,
+              "private_max": 32.2265625
+            },
+            "Dashboard": {
+              "core_pct": 0.13802271246656417,
+              "pc_pct": 0.011501892705547015,
+              "ws_p95": 135.40625,
+              "ws_max": 135.5859375,
+              "private_p95": 61.70703125,
+              "private_max": 61.9140625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.624816600000486,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10374.55078125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22404.61328125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.885802428969876,
+            "pc_pct": 0.7404835357474897,
+            "ws_p95": 387.33984375,
+            "ws_max": 390.5390625,
+            "private_p95": 181.80859375,
+            "private_max": 187.06640625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1150976,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 8.726941365614906,
+              "pc_pct": 0.7272451138012421,
+              "ws_p95": 159.78125,
+              "ws_max": 162.421875,
+              "private_p95": 88.91796875,
+              "private_max": 95.03515625
+            },
+            "Watchdog": {
+              "core_pct": 0.05989843372400561,
+              "pc_pct": 0.004991536143667134,
+              "ws_p95": 92.71484375,
+              "ws_max": 92.71484375,
+              "private_p95": 32.25,
+              "private_max": 32.25
+            },
+            "Dashboard": {
+              "core_pct": 0.0989626296309658,
+              "pc_pct": 0.008246885802580484,
+              "ws_p95": 135.2890625,
+              "ws_max": 135.44140625,
+              "private_p95": 61.66015625,
+              "private_max": 61.74609375
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.882673799991608,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22581.140625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22544.96875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.034216179074171,
+            "pc_pct": 0.6695180149228476,
+            "ws_p95": 244.515625,
+            "ws_max": 249.4453125,
+            "private_p95": 182.7890625,
+            "private_max": 188.0625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1159168,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.794622049908912,
+              "pc_pct": 0.6495518374924093,
+              "ws_p95": 110.10546875,
+              "ws_max": 116.4921875,
+              "private_p95": 88.85546875,
+              "private_max": 95.40625
+            },
+            "Watchdog": {
+              "core_pct": 0.05468996426598301,
+              "pc_pct": 0.00455749702216525,
+              "ws_p95": 51.94140625,
+              "ws_max": 51.94140625,
+              "private_p95": 32.69921875,
+              "private_max": 32.69921875
+            },
+            "Dashboard": {
+              "core_pct": 0.18490416489927589,
+              "pc_pct": 0.015408680408272991,
+              "ws_p95": 83.05859375,
+              "ws_max": 83.2109375,
+              "private_p95": 61.8359375,
+              "private_max": 61.95703125
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 9.53919237292499,
+        "pc_pct": 0.7949326977437492,
+        "ws_p95": 387.33984375,
+        "ws_max": 390.5390625,
+        "private_p95": 182.7890625,
+        "private_max": 188.0625
+      },
+      "ws_ok": false,
+      "private_ok": true,
+      "pc_ok": null,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "Jinja2": "3.1.6",
+        "keyring": "25.7.0",
+        "MarkupSafe": "3.0.4",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "python-multipart": "0.0.37",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "load": [
+      {
+        "replays": [
+          {
+            "attempts": 2,
+            "boundary": 668.0130999884568,
+            "reconcile": 2287.2805999941193,
+            "stop_checks": [
+              291.1780999857001,
+              297.01989999739453
+            ],
+            "restart": 1101.4173000003211,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 651.0727999848314,
+            "reconcile": 2332.137599994894,
+            "stop_checks": [
+              289.45400001248345,
+              291.41309997066855
+            ],
+            "restart": 1112.4414000078104,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 620.7553000422195,
+            "reconcile": 2294.234300032258,
+            "stop_checks": [
+              292.9260000237264,
+              288.1719999713823
+            ],
+            "restart": 1120.8019999903627,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          }
+        ],
+        "latency": {
+          "boundary": {
+            "n": 3,
+            "p95_ms": 668.0130999884568,
+            "max_ms": 668.0130999884568
+          },
+          "reconcile": {
+            "n": 3,
+            "p95_ms": 2332.137599994894,
+            "max_ms": 2332.137599994894
+          },
+          "restart": {
+            "n": 3,
+            "p95_ms": 1120.8019999903627,
+            "max_ms": 1120.8019999903627
+          }
+        },
+        "stop_latency": {
+          "n": 6,
+          "p95_ms": 297.01989999739453,
+          "max_ms": 297.01989999739453
+        }
+      },
+      {
+        "old": 0,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.032800016924738884,
+          "max_ms": 0.032800016924738884
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 12.277100002393126,
+          "max_ms": 12.277100002393126
+        },
+        "driver_peak_mib": 102.02734375
+      },
+      {
+        "old": 0,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.0097999582067132,
+          "max_ms": 0.0097999582067132
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 94.11319997161627,
+          "max_ms": 94.11319997161627
+        },
+        "driver_peak_mib": 106.71484375
+      },
+      {
+        "old": 10000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.009200011845678091,
+          "max_ms": 0.009200011845678091
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 13.205000024754554,
+          "max_ms": 13.205000024754554
+        },
+        "driver_peak_mib": 106.98828125
+      },
+      {
+        "old": 10000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.00990001717582345,
+          "max_ms": 0.00990001717582345
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 132.76609999593347,
+          "max_ms": 132.76609999593347
+        },
+        "driver_peak_mib": 109.01171875
+      },
+      {
+        "old": 100000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.011699972674250603,
+          "max_ms": 0.011699972674250603
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 32.20120002515614,
+          "max_ms": 32.20120002515614
+        },
+        "driver_peak_mib": 109.01171875
+      },
+      {
+        "old": 100000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.012100033927708864,
+          "max_ms": 0.012100033927708864
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 119.6322999894619,
+          "max_ms": 119.6322999894619
+        },
+        "driver_peak_mib": 110.62109375
+      }
+    ],
+    "additional_replays": [
+      {
+        "attempts": 2,
+        "boundary": 564.0347999869846,
+        "reconcile": 1955.9930000104941,
+        "stop_checks": [
+          245.28119998285547,
+          252.29989999206737
+        ],
+        "restart": 984.3730999855325,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 575.4052000120282,
+        "reconcile": 1968.6245000339113,
+        "stop_checks": [
+          250.94229995738715,
+          263.10699997702613
+        ],
+        "restart": 999.8819999746047,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 571.6384000261314,
+        "reconcile": 1963.313999993261,
+        "stop_checks": [
+          246.6918000136502,
+          257.08720000693575
+        ],
+        "restart": 990.8706999849528,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 559.9386999965645,
+        "reconcile": 1997.5542000029236,
+        "stop_checks": [
+          248.11779998708516,
+          256.4447000040673
+        ],
+        "restart": 977.221200009808,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 570.4464000300504,
+        "reconcile": 1978.7687999778427,
+        "stop_checks": [
+          243.55320003814995,
+          257.86280003376305
+        ],
+        "restart": 979.5609000138938,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 555.2808999782428,
+        "reconcile": 1947.6267999853007,
+        "stop_checks": [
+          244.25250000786036,
+          261.99019997147843
+        ],
+        "restart": 974.1979999816976,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 595.4708000062965,
+        "reconcile": 1987.5567999552004,
+        "stop_checks": [
+          254.43500000983477,
+          263.13109998591244
+        ],
+        "restart": 967.7269000094384,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 580.6639000074938,
+        "reconcile": 1952.0572000183165,
+        "stop_checks": [
+          244.56419999478385,
+          257.89559999248013
+        ],
+        "restart": 984.3271999852732,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 560.0439999834634,
+        "reconcile": 1954.6515999827534,
+        "stop_checks": [
+          245.9919000393711,
+          252.25640001008287
+        ],
+        "restart": 986.3656999659725,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 554.1594999958761,
+        "reconcile": 1971.111299993936,
+        "stop_checks": [
+          248.58190002851188,
+          259.40879998961464
+        ],
+        "restart": 989.0142999938689,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      }
+    ]
+  },
+  "after": {
+    "idle": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.537245599960443,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10057.234375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 11085.6171875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 9.364605149741665,
+            "pc_pct": 0.7803837624784721,
+            "ws_p95": 157.00390625,
+            "ws_max": 163.08984375,
+            "private_p95": 117.2734375,
+            "private_max": 123.3515625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1146880,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 9.302105004137161,
+              "pc_pct": 0.7751754170114301,
+              "ws_p95": 108.4140625,
+              "ws_max": 114.49609375,
+              "private_p95": 88.078125,
+              "private_max": 94.15625
+            },
+            "Watchdog": {
+              "core_pct": 0.062500145604505,
+              "pc_pct": 0.005208345467042083,
+              "ws_p95": 48.63671875,
+              "ws_max": 48.640625,
+              "private_p95": 29.265625,
+              "private_max": 29.265625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 66.34974539995892,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10410.83203125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10555.73046875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            9,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.843760456273467,
+            "pc_pct": 0.7369800380227889,
+            "ws_p95": 252.6640625,
+            "ws_max": 255.4296875,
+            "private_p95": 119.703125,
+            "private_max": 122.83203125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1204224,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 8.791677061360195,
+              "pc_pct": 0.7326397551133496,
+              "ws_p95": 162.62109375,
+              "ws_max": 165.38671875,
+              "private_p95": 90.171875,
+              "private_max": 93.30078125
+            },
+            "Watchdog": {
+              "core_pct": 0.0520833949132713,
+              "pc_pct": 0.004340282909439275,
+              "ws_p95": 90.08203125,
+              "ws_max": 90.08203125,
+              "private_p95": 29.6015625,
+              "private_max": 29.6015625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.03403179999441,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22684.40625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22666.4140625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.812515419301199,
+            "pc_pct": 0.6510429516084333,
+            "ws_p95": 158.3359375,
+            "ws_max": 162.4921875,
+            "private_p95": 118.91015625,
+            "private_max": 122.73046875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1167360,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.75001529594679,
+              "pc_pct": 0.6458346079955658,
+              "ws_p95": 109.875,
+              "ws_max": 114.03125,
+              "private_p95": 89.8828125,
+              "private_max": 93.703125
+            },
+            "Watchdog": {
+              "core_pct": 0.06250012335440959,
+              "pc_pct": 0.005208343612867466,
+              "ws_p95": 48.50390625,
+              "ws_max": 48.50390625,
+              "private_p95": 29.09765625,
+              "private_max": 29.09765625
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 9.364605149741665,
+        "pc_pct": 0.7803837624784721,
+        "ws_p95": 252.6640625,
+        "ws_max": 255.4296875,
+        "private_p95": 119.703125,
+        "private_max": 123.3515625
+      },
+      "ws_ok": false,
+      "private_ok": true,
+      "pc_ok": true,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "keyring": "25.7.0",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "screen": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.85486469999887,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10482.4375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 10332.2265625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 9.153780720395298,
+            "pc_pct": 0.7628150600329415,
+            "ws_p95": 345.37890625,
+            "ws_max": 349.69140625,
+            "private_p95": 179.40234375,
+            "private_max": 183.640625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1146880,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 8.984507392706623,
+              "pc_pct": 0.7487089493922187,
+              "ws_p95": 161.8203125,
+              "ws_max": 167.43359375,
+              "private_p95": 88.4140625,
+              "private_max": 94.5390625
+            },
+            "Watchdog": {
+              "core_pct": 0.0677093310754702,
+              "pc_pct": 0.005642444256289183,
+              "ws_p95": 48.83203125,
+              "ws_max": 48.83203125,
+              "private_p95": 29.34375,
+              "private_max": 29.34375
+            },
+            "Dashboard": {
+              "core_pct": 0.10156399661320531,
+              "pc_pct": 0.008463666384433776,
+              "ws_p95": 135.375,
+              "ws_max": 135.5,
+              "private_p95": 61.7578125,
+              "private_max": 61.84375
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.37785900000017,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22472.140625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22616.265625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.943221281410623,
+            "pc_pct": 0.6619351067842186,
+            "ws_p95": 241.578125,
+            "ws_max": 245.19921875,
+            "private_p95": 179.94140625,
+            "private_max": 183.8671875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1155072,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.674974792235116,
+              "pc_pct": 0.6395812326862597,
+              "ws_p95": 110.640625,
+              "ws_max": 115.875,
+              "private_p95": 89.6953125,
+              "private_max": 95.0234375
+            },
+            "Watchdog": {
+              "core_pct": 0.05989970146637519,
+              "pc_pct": 0.004991641788864599,
+              "ws_p95": 48.765625,
+              "ws_max": 48.765625,
+              "private_p95": 29.36328125,
+              "private_max": 29.36328125
+            },
+            "Dashboard": {
+              "core_pct": 0.2083467877091311,
+              "pc_pct": 0.01736223230909426,
+              "ws_p95": 82.6640625,
+              "ws_max": 82.86328125,
+              "private_p95": 61.4453125,
+              "private_max": 61.6171875
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.87071410001954,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22624.83984375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22574.8671875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 8.101915409982958,
+            "pc_pct": 0.6751596174985798,
+            "ws_p95": 241.8359375,
+            "ws_max": 245.9140625,
+            "private_p95": 180.2578125,
+            "private_max": 184.58203125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 1163264,
+            "*.log*": 0
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.864925920330611,
+              "pc_pct": 0.6554104933608843,
+              "ws_p95": 110.87109375,
+              "ws_max": 116.46875,
+              "private_p95": 89.74609375,
+              "private_max": 95.62109375
+            },
+            "Watchdog": {
+              "core_pct": 0.06250272254567374,
+              "pc_pct": 0.005208560212139478,
+              "ws_p95": 48.65625,
+              "ws_max": 48.65625,
+              "private_p95": 29.35546875,
+              "private_max": 29.35546875
+            },
+            "Dashboard": {
+              "core_pct": 0.17448676710667252,
+              "pc_pct": 0.014540563925556043,
+              "ws_p95": 82.890625,
+              "ws_max": 83.08984375,
+              "private_p95": 61.5703125,
+              "private_max": 61.7421875
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 9.153780720395298,
+        "pc_pct": 0.7628150600329415,
+        "ws_p95": 345.37890625,
+        "ws_max": 349.69140625,
+        "private_p95": 180.2578125,
+        "private_max": 184.58203125
+      },
+      "ws_ok": false,
+      "private_ok": true,
+      "pc_ok": null,
+      "packages": {
+        "aiohappyeyeballs": "2.7.1",
+        "aiohttp": "3.14.5",
+        "aiosignal": "1.4.0",
+        "annotated-doc": "0.0.7",
+        "annotated-types": "0.8.0",
+        "anyio": "4.16.0",
+        "attrs": "26.1.0",
+        "click": "8.5.1",
+        "fastapi": "0.168.3",
+        "frozenlist": "1.8.0",
+        "h11": "0.16.0",
+        "idna": "3.22",
+        "jaraco.classes": "3.4.0",
+        "jaraco.context": "6.1.2",
+        "jaraco.functools": "4.6.0",
+        "Jinja2": "3.1.6",
+        "keyring": "25.7.0",
+        "MarkupSafe": "3.0.4",
+        "more-itertools": "11.2.1",
+        "multidict": "7.3.0",
+        "opentelemetry-api": "1.46.2",
+        "pip": "25.3",
+        "propcache": "0.5.4",
+        "pydantic": "2.14.4",
+        "pydantic_core": "2.50.5",
+        "python-multipart": "0.0.37",
+        "pywin32-ctypes": "0.2.3",
+        "richletsgo": "0.0.1",
+        "starlette": "1.11.2",
+        "typing_extensions": "4.16.0",
+        "typing-inspection": "0.4.5",
+        "uvicorn": "0.58.0",
+        "yarl": "1.25.1"
+      }
+    },
+    "load": [
+      {
+        "replays": [
+          {
+            "attempts": 2,
+            "boundary": 638.8785000308417,
+            "reconcile": 2311.755600036122,
+            "stop_checks": [
+              290.24460003711283,
+              292.7509000292048
+            ],
+            "restart": 1100.1299999770708,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 625.5181999877095,
+            "reconcile": 2350.4945000167936,
+            "stop_checks": [
+              296.562300005462,
+              316.0181000130251
+            ],
+            "restart": 1108.724899997469,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          },
+          {
+            "attempts": 2,
+            "boundary": 615.5890999943949,
+            "reconcile": 2255.7249999954365,
+            "stop_checks": [
+              293.28699997859076,
+              299.809499992989
+            ],
+            "restart": 1116.280900023412,
+            "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+          }
+        ],
+        "latency": {
+          "boundary": {
+            "n": 3,
+            "p95_ms": 638.8785000308417,
+            "max_ms": 638.8785000308417
+          },
+          "reconcile": {
+            "n": 3,
+            "p95_ms": 2350.4945000167936,
+            "max_ms": 2350.4945000167936
+          },
+          "restart": {
+            "n": 3,
+            "p95_ms": 1116.280900023412,
+            "max_ms": 1116.280900023412
+          }
+        },
+        "stop_latency": {
+          "n": 6,
+          "p95_ms": 316.0181000130251,
+          "max_ms": 316.0181000130251
+        }
+      },
+      {
+        "old": 0,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.014599994756281376,
+          "max_ms": 0.014599994756281376
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 11.283200001344085,
+          "max_ms": 11.283200001344085
+        },
+        "driver_peak_mib": 100.1875
+      },
+      {
+        "old": 0,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.014499993994832039,
+          "max_ms": 0.014499993994832039
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 94.88849999615923,
+          "max_ms": 94.88849999615923
+        },
+        "driver_peak_mib": 105.50390625
+      },
+      {
+        "old": 10000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.011100026313215494,
+          "max_ms": 0.011100026313215494
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 15.29449998633936,
+          "max_ms": 15.29449998633936
+        },
+        "driver_peak_mib": 106.26953125
+      },
+      {
+        "old": 10000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.012899981811642647,
+          "max_ms": 0.012899981811642647
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 118.1442000088282,
+          "max_ms": 118.1442000088282
+        },
+        "driver_peak_mib": 107.95703125
+      },
+      {
+        "old": 100000,
+        "recent": 0,
+        "queue": 2,
+        "loads": [
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            1,
+            4
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.011399970389902592,
+          "max_ms": 0.011399970389902592
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 28.19050004472956,
+          "max_ms": 28.19050004472956
+        },
+        "driver_peak_mib": 107.95703125
+      },
+      {
+        "old": 100000,
+        "recent": 1000,
+        "queue": 100,
+        "loads": [
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ],
+          [
+            1001,
+            0
+          ],
+          [
+            1001,
+            3004
+          ]
+        ],
+        "begin": {
+          "n": 10,
+          "p95_ms": 0.010200019460171461,
+          "max_ms": 0.010200019460171461
+        },
+        "enqueue": {
+          "n": 5,
+          "p95_ms": 115.69359997520223,
+          "max_ms": 115.69359997520223
+        },
+        "driver_peak_mib": 109.6796875
+      }
+    ],
+    "additional_replays": [
+      {
+        "attempts": 2,
+        "boundary": 557.74229997769,
+        "reconcile": 2032.5561999925412,
+        "stop_checks": [
+          256.8036000011489,
+          259.1582000022754
+        ],
+        "restart": 1005.3519000066444,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 557.1150999749079,
+        "reconcile": 1971.3412999990396,
+        "stop_checks": [
+          247.27829999756068,
+          256.19410001672804
+        ],
+        "restart": 976.3006999855861,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 578.2534999889322,
+        "reconcile": 1972.3210000083782,
+        "stop_checks": [
+          249.67109999852255,
+          250.95080002211034
+        ],
+        "restart": 980.7073999545537,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 564.2427999991924,
+        "reconcile": 1954.5045999693684,
+        "stop_checks": [
+          243.2002000277862,
+          257.4190000304952
+        ],
+        "restart": 985.0692000472918,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 556.9319000351243,
+        "reconcile": 1957.9369999701157,
+        "stop_checks": [
+          242.80599999474362,
+          261.65419997414574
+        ],
+        "restart": 969.7230000165291,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 551.566600042861,
+        "reconcile": 1946.5146999573335,
+        "stop_checks": [
+          244.07220003195107,
+          256.7411999916658
+        ],
+        "restart": 982.3620999814011,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 556.195100012701,
+        "reconcile": 1959.2562000034377,
+        "stop_checks": [
+          256.6213000100106,
+          261.33350003510714
+        ],
+        "restart": 974.3793000234291,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 560.2929999586195,
+        "reconcile": 1997.5708000129089,
+        "stop_checks": [
+          250.64929999643937,
+          258.1319999881089
+        ],
+        "restart": 993.2008000323549,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 561.3651999738067,
+        "reconcile": 1944.1795999882743,
+        "stop_checks": [
+          241.56250001396984,
+          259.51280002482235
+        ],
+        "restart": 976.1203000089154,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      },
+      {
+        "attempts": 2,
+        "boundary": 558.7408000137657,
+        "reconcile": 1944.7469000006095,
+        "stop_checks": [
+          244.15290000615641,
+          255.7904000277631
+        ],
+        "restart": 973.8053000182845,
+        "digest": "643efc30fc1f510a84368670c7b406bcd5f16247ea0dab713733cd0999e027f3"
+      }
+    ]
+  }
+}

@@ -11,29 +11,14 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from richletsgo.backtest.codec import digest, primitive
+from richletsgo.canonical import digest, primitive
+from richletsgo.config_fields import ConfigError as ConfigError
+from richletsgo.config_fields import integer as integer
+from richletsgo.config_fields import text as text
 from richletsgo.domain import Environment, StrategyId, Symbol
 from richletsgo.risk.limits import RiskLimits
 from richletsgo.storage.paths import local_database_path
 from richletsgo.strategy.models import S1AParams, S1BParams, S2AParams, S2BParams, S2PParams
-
-
-class ConfigError(ValueError):
-    """Only field names, never rejected input values, belong in configuration errors."""
-
-
-def text(row: Mapping[str, Any], key: str) -> str:
-    value = row[key]
-    if not isinstance(value, str) or not value.strip():
-        raise ConfigError(f"invalid text field: {key}")
-    return value
-
-
-def integer(row: Mapping[str, Any], key: str, minimum: int = 1) -> int:
-    value = row[key]
-    if type(value) is not int or value < minimum:
-        raise ConfigError(f"invalid integer field: {key}")
-    return value
 
 
 def decimal(row: Mapping[str, Any], key: str) -> Decimal:

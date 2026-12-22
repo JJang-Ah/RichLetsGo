@@ -7,38 +7,17 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-LOOPBACK = "127.0.0.1"
+from richletsgo.loopback import HEADERS as HEADERS
+from richletsgo.loopback import LOOPBACK as LOOPBACK
+from richletsgo.loopback import allowed_hosts as allowed_hosts
+from richletsgo.loopback import require_loopback as require_loopback
+from richletsgo.loopback import same_origin as same_origin
+
 IDLE_SECONDS = 15 * 60
 ABSOLUTE_SECONDS = 8 * 60 * 60
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 10 * 60
 CODE_RECHECK_SECONDS = 30
-
-HEADERS = {
-    "Content-Security-Policy": (
-        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
-        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-    ),
-    "X-Frame-Options": "DENY",
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Cache-Control": "no-store",
-}
-
-
-def require_loopback(host: str, port: int) -> None:
-    if host != LOOPBACK:
-        raise ValueError("dashboard binds to 127.0.0.1 only")
-    if not 1024 <= port <= 65535:
-        raise ValueError("dashboard port must be 1024-65535")
-
-
-def allowed_hosts(port: int) -> frozenset[str]:
-    return frozenset({f"127.0.0.1:{port}", f"localhost:{port}"})
-
-
-def same_origin(origin: str | None, port: int) -> bool:
-    return origin in {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
 
 def _digest(code: str) -> bytes:

@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from richletsgo.backtest.results import TradeLedger
 from richletsgo.config import AppConfig
 from richletsgo.domain import Environment, Price, StrategyId, Symbol
 from richletsgo.exchange.bybit.gateway import BybitGateway
@@ -37,6 +36,7 @@ from richletsgo.strategy.models import (
     S2PState,
     Trend,
 )
+from richletsgo.trade_ledger import TradeLedger
 
 from .trader import FundingPayment
 

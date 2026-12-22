@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from richletsgo.domain import Environment
 from richletsgo.keystore import Secret
-from richletsgo_dashboard.security import HEADERS, allowed_hosts, require_loopback, same_origin
+from richletsgo.loopback import HEADERS, allowed_hosts, require_loopback, same_origin
 
 from .models import COMMANDS, Context
 from .service import CommandDenied, CommandService
