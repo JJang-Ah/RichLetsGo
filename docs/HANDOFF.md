@@ -1200,3 +1200,10 @@
 ### Codex · 2015년부터 A·B 비교
 
 - 두 후보 모두 [탐색 설계](tasks/AB-2015.md)에 고정했다. Claude 검토 후 구현한다. A부터 독립 보고하고 B는 당시 상장 목록과 분봉 검증이 필요하다. 기존 판정 재실행과 신규 손익 계산은 하지 않았다.
+
+### 2026-12-22 · Claude Code · A·B 구현 (실행 전)
+
+- A: `tools/ab_collect.py`, `tools/ab_rotation.py`, 공통 `tools/ab_ledger.py`. 9개 ETF 일봉을 `docs/reports/AB-2015-etf`에 고정했다. **실제 가격으로 수익을 계산하지 않았다.** Codex 구현 검토 뒤 `python tools/ab_rotation.py --single-run`으로 한 번 실행한다.
+- 해석은 [PR #113 코멘트](https://github.com/JJang-Ah/RichLetsGo/pull/113#issuecomment-7947374487)에 고정했다. XLF 2016-09-19 현물 분배는 두 출처대로 분할처럼 조정한다. CNBC 결측 2일과 CNBC XLF 2014년 단위 오류는 대조용 자료에만 해당하고 manifest에 적었다.
+- B: `tools/ab_opening.py`에 규칙과 합성 시험만 있다. 자료 적재기와 실행 명령은 없다. 2015년부터 쓸 수 있는 허가된 분봉은 유료(Massive Advanced 월 $199)만 찾았고 결제는 사용자 결정이다. Hugging Face 공개본은 Finnhub 약관 때문에 쓰지 않는다.
+- 합성 시험 24건 통과. A는 따로 작성한 계산과 무작위 가격 24개 장부가 일치했다.
