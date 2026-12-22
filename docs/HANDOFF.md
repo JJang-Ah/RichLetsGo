@@ -1172,3 +1172,7 @@
 - 사용자 결정: 메모리 목표는 전용 커밋(PrivateUsage) p95로 판정한다. 한도 120·200 MiB는 유지하고 작업 집합은 참고로 공개한다. 00_DECISIONS D111과 [M3-09](tasks/M3-09-lightweight-runtime.md) §2에 반영했다. A~C 보고서는 고치지 않았다.
 - C 변경판은 상시 120.46 MiB로 0.46 MiB 미달, 화면 포함 179.55 MiB로 한도 안이다. 문서만 변경했고 새 측정은 하지 않았다.
 - 다음은 Codex 검토 뒤 D단계다. `tools/d111_report.py`는 이미 `ws_ok`와 `private_ok`를 함께 내므로 판정에는 `private_ok`를 쓴다.
+
+### 2026-12-22 · Codex · D109 §5d
+
+- [1회 판정](reports/D109-study-result.md) NO_GO. 동결본과 등록 해시, 결과 사본 SHA-256 일치 확인. 비용 후 연복리 −1.20%, MDD 30.36%, 거래 수만 통과했다. 재실행·조건 변경 없이 종료한다. D110 운영 점검 전제 미충족.
