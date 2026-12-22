@@ -1,0 +1,1261 @@
+{
+  "commits": {
+    "before": "8b59b39e37bd685bffe083c7bd6782bb2f202749",
+    "after": "d29f8aa9ba39a684ff6a611f78a1a837cc9c42df"
+  },
+  "power": "High performance",
+  "memory_verdict": "private_ok",
+  "launcher_single_sample_mib": {
+    "ws": 5.234375,
+    "private": 0.8984375
+  },
+  "installed_bytes": {
+    "core": 39952694,
+    "screen": 41570932,
+    "windows": 37613,
+    "example": 8027,
+    "shared_python": 288745510
+  },
+  "sample_sha256": {
+    "before/0-0.json": "793dc7c57bc12ead4eca5f364c846bb84f4f65a8a791d6f9b4d88968c9d67a77",
+    "before/1-0.json": "38805be4c754c2a226fe9c719badceedac77a37600b08f65678d968224509b94",
+    "before/2-0.json": "09987e2d6a928471405e9ae9c0a41eee7baccdcf528c1ec742ac09736ea99b26",
+    "before/0-1.json": "9fd4ef317c7cdfb4a5f4fd5256e74be86253b3f514d70303f777797a5ca14da1",
+    "before/1-1.json": "c5cff1a005130bfb8d5c7c27d1fddce493ad944535179ea3700430ea6ee7184f",
+    "before/2-1.json": "e69b050a015bf2a9094ba7db567b28ce0e18e234c6f99537d1fd55cac5681545",
+    "after/0-0.json": "91be9fd5f0072d1e6a23c0c4b60bfb0d38f906e54e52de0e7ccc980c83f8f7d3",
+    "after/1-0.json": "f91e60d6d2d9a203092a71defd848a69afd05696425c283dd63b672b390e3150",
+    "after/2-0.json": "6430de11f6434bc3640875c1f0b28461d84da66b1f62f6a20a302e4329ba68a7",
+    "after/0-1.json": "4c81295a145bf50d54f5b6c747d1df07db6d628e28d5dbebe7d7f050cbd3e00e",
+    "after/1-1.json": "3e7b50f6a651cd8a80b755e5a2129ef31c73759aa35da5d27d4fe2c882b23e58",
+    "after/2-1.json": "9ba9496dc36f9ff00ab8fba3463741be55495358f669ef51940205df5550f5eb"
+  },
+  "before": {
+    "idle": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.534018200007267,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22477.00390625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22485.55078125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.966158656193648,
+            "pc_pct": 0.663846554682804,
+            "ws_p95": 160.48046875,
+            "ws_max": 167.5703125,
+            "private_p95": 120.7109375,
+            "private_max": 127.58203125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 983072,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "keyring": "25.7.0",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.911471068164858,
+              "pc_pct": 0.6592892556804049,
+              "ws_p95": 112.00390625,
+              "ws_max": 119.09375,
+              "private_p95": 91.65234375,
+              "private_max": 98.5234375
+            },
+            "Watchdog": {
+              "core_pct": 0.05468758802878935,
+              "pc_pct": 0.004557299002399112,
+              "ws_p95": 48.51953125,
+              "ws_max": 48.51953125,
+              "private_p95": 29.12890625,
+              "private_max": 29.12890625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.7861649999395,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22186.55078125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22425.5625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.450533403625248,
+            "pc_pct": 0.6208777836354373,
+            "ws_p95": 156.9921875,
+            "ws_max": 162.41796875,
+            "private_p95": 117.95703125,
+            "private_max": 122.91796875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 983040,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "keyring": "25.7.0",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.403658324539175,
+              "pc_pct": 0.6169715270449313,
+              "ws_p95": 108.4296875,
+              "ws_max": 113.85546875,
+              "private_p95": 88.9140625,
+              "private_max": 93.875
+            },
+            "Watchdog": {
+              "core_pct": 0.046875079086072864,
+              "pc_pct": 0.003906256590506072,
+              "ws_p95": 48.60546875,
+              "ws_max": 48.60546875,
+              "private_p95": 29.11328125,
+              "private_max": 29.11328125
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.531721299979836,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22588.4296875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22643.87109375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.468760461243774,
+            "pc_pct": 0.6223967051036479,
+            "ws_p95": 157.3828125,
+            "ws_max": 162.93359375,
+            "private_p95": 118.859375,
+            "private_max": 122.359375
+          },
+          "disk_bytes": {
+            "*.sqlite*": 950272,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "keyring": "25.7.0",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.414072884644709,
+              "pc_pct": 0.6178394070537258,
+              "ws_p95": 108.52734375,
+              "ws_max": 114.078125,
+              "private_p95": 89.44140625,
+              "private_max": 92.94140625
+            },
+            "Watchdog": {
+              "core_pct": 0.05468757659906529,
+              "pc_pct": 0.004557298049922108,
+              "ws_p95": 48.8984375,
+              "ws_max": 48.8984375,
+              "private_p95": 29.48828125,
+              "private_max": 29.48828125
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 7.966158656193648,
+        "pc_pct": 0.663846554682804,
+        "ws_p95": 160.48046875,
+        "ws_max": 167.5703125,
+        "private_p95": 120.7109375,
+        "private_max": 127.58203125
+      },
+      "ws_ok": false,
+      "private_ok": false,
+      "pc_ok": true
+    },
+    "screen": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.389144800021313,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22321.8984375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22455.078125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.836197456708245,
+            "pc_pct": 0.653016454725687,
+            "ws_p95": 240.19921875,
+            "ws_max": 245.640625,
+            "private_p95": 179.01171875,
+            "private_max": 184.6171875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 962560,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "Jinja2": "3.1.6",
+            "keyring": "25.7.0",
+            "MarkupSafe": "3.0.4",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "python-multipart": "0.0.37",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.640878477228976,
+              "pc_pct": 0.6367398731024146,
+              "ws_p95": 109.2734375,
+              "ws_max": 115.8671875,
+              "private_p95": 88.4765625,
+              "private_max": 95.08984375
+            },
+            "Watchdog": {
+              "core_pct": 0.06510632649308944,
+              "pc_pct": 0.005425527207757453,
+              "ws_p95": 48.484375,
+              "ws_max": 48.484375,
+              "private_p95": 29.15625,
+              "private_max": 29.15625
+            },
+            "Dashboard": {
+              "core_pct": 0.13021265298617887,
+              "pc_pct": 0.010851054415514906,
+              "ws_p95": 83.42578125,
+              "ws_max": 83.5625,
+              "private_p95": 62.32421875,
+              "private_max": 62.53125
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.095208099926822,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22534.109375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22544.359375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.633110980082436,
+            "pc_pct": 0.6360925816735363,
+            "ws_p95": 240.25390625,
+            "ws_max": 245.59765625,
+            "private_p95": 178.8984375,
+            "private_max": 184.30859375
+          },
+          "disk_bytes": {
+            "*.sqlite*": 958464,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "Jinja2": "3.1.6",
+            "keyring": "25.7.0",
+            "MarkupSafe": "3.0.4",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "python-multipart": "0.0.37",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.4091438888892975,
+              "pc_pct": 0.6174286574074415,
+              "ws_p95": 109.69921875,
+              "ws_max": 116.00390625,
+              "private_p95": 88.3515625,
+              "private_max": 95.078125
+            },
+            "Watchdog": {
+              "core_pct": 0.05989817555165337,
+              "pc_pct": 0.004991514629304447,
+              "ws_p95": 48.56640625,
+              "ws_max": 48.56640625,
+              "private_p95": 29.2109375,
+              "private_max": 29.2109375
+            },
+            "Dashboard": {
+              "core_pct": 0.16406891564148532,
+              "pc_pct": 0.013672409636790443,
+              "ws_p95": 83.07421875,
+              "ws_max": 83.2734375,
+              "private_p95": 61.8984375,
+              "private_max": 62.14453125
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.868735099909827,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22601.3984375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22584.9453125,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.53135436950864,
+            "pc_pct": 0.62761286412572,
+            "ws_p95": 244.91015625,
+            "ws_max": 250.77734375,
+            "private_p95": 183.640625,
+            "private_max": 189.9140625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 958464,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "Jinja2": "3.1.6",
+            "keyring": "25.7.0",
+            "MarkupSafe": "3.0.4",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "python-multipart": "0.0.37",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.3881232179446785,
+              "pc_pct": 0.6156769348287232,
+              "ws_p95": 114.1875,
+              "ws_max": 121.43359375,
+              "private_p95": 93.390625,
+              "private_max": 100.9296875
+            },
+            "Watchdog": {
+              "core_pct": 0.0572924606255844,
+              "pc_pct": 0.0047743717187987,
+              "ws_p95": 48.67578125,
+              "ws_max": 48.67578125,
+              "private_p95": 29.3359375,
+              "private_max": 29.3359375
+            },
+            "Dashboard": {
+              "core_pct": 0.0859386909383766,
+              "pc_pct": 0.00716155757819805,
+              "ws_p95": 82.7890625,
+              "ws_max": 82.91796875,
+              "private_p95": 61.59765625,
+              "private_max": 61.7734375
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 7.836197456708245,
+        "pc_pct": 0.653016454725687,
+        "ws_p95": 244.91015625,
+        "ws_max": 250.77734375,
+        "private_p95": 183.640625,
+        "private_max": 189.9140625
+      },
+      "ws_ok": false,
+      "private_ok": true,
+      "pc_ok": null
+    }
+  },
+  "after": {
+    "idle": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.78167219995521,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22532.17578125,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22356.46875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.794281916801926,
+            "pc_pct": 0.6495234930668271,
+            "ws_p95": 156.41796875,
+            "ws_max": 162.51953125,
+            "private_p95": 117.50390625,
+            "private_max": 122.84375
+          },
+          "disk_bytes": {
+            "*.sqlite*": 966656,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "keyring": "25.7.0",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.734385998296599,
+              "pc_pct": 0.6445321665247166,
+              "ws_p95": 107.921875,
+              "ws_max": 114.0234375,
+              "private_p95": 88.41015625,
+              "private_max": 93.75
+            },
+            "Watchdog": {
+              "core_pct": 0.059895918505327196,
+              "pc_pct": 0.004991326542110599,
+              "ws_p95": 48.5390625,
+              "ws_max": 48.5390625,
+              "private_p95": 29.1640625,
+              "private_max": 29.1640625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.282699800096452,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22398.9296875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22631.24609375,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.627618276488611,
+            "pc_pct": 0.6356348563740509,
+            "ws_p95": 160.84375,
+            "ws_max": 168.1640625,
+            "private_p95": 121.71484375,
+            "private_max": 128.42578125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 950272,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "keyring": "25.7.0",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.575534846809617,
+              "pc_pct": 0.6312945705674681,
+              "ws_p95": 112.06640625,
+              "ws_max": 119.38671875,
+              "private_p95": 92.08984375,
+              "private_max": 98.80078125
+            },
+            "Watchdog": {
+              "core_pct": 0.05208342967899359,
+              "pc_pct": 0.004340285806582799,
+              "ws_p95": 48.8203125,
+              "ws_max": 48.85546875,
+              "private_p95": 29.6953125,
+              "private_max": 29.6953125
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog"
+          ],
+          "ready_s": 16.78213860001415,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22655.19921875,
+            "process_count": 9,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22650.50390625,
+            "process_count": 9,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            60,
+            60,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.479181934170217,
+            "pc_pct": 0.6232651611808514,
+            "ws_p95": 156.24609375,
+            "ws_max": 162.21875,
+            "private_p95": 116.578125,
+            "private_max": 122.0546875
+          },
+          "disk_bytes": {
+            "*.sqlite*": 962560,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "keyring": "25.7.0",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.4218901505519215,
+              "pc_pct": 0.6184908458793268,
+              "ws_p95": 107.7265625,
+              "ws_max": 113.69921875,
+              "private_p95": 87.27734375,
+              "private_max": 92.75390625
+            },
+            "Watchdog": {
+              "core_pct": 0.05729178361829553,
+              "pc_pct": 0.004774315301524628,
+              "ws_p95": 48.5625,
+              "ws_max": 48.5625,
+              "private_p95": 29.37109375,
+              "private_max": 29.37109375
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 7.794281916801926,
+        "pc_pct": 0.6495234930668271,
+        "ws_p95": 160.84375,
+        "ws_max": 168.1640625,
+        "private_p95": 121.71484375,
+        "private_max": 128.42578125
+      },
+      "ws_ok": false,
+      "private_ok": false,
+      "pc_ok": true
+    },
+    "screen": {
+      "trials": [
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.86837500007823,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22480.73046875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22096.15625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.71659196552551,
+            "pc_pct": 0.6430493304604592,
+            "ws_p95": 239.390625,
+            "ws_max": 244.44140625,
+            "private_p95": 179.38671875,
+            "private_max": 183.4453125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 958464,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "Jinja2": "3.1.6",
+            "keyring": "25.7.0",
+            "MarkupSafe": "3.0.4",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "python-multipart": "0.0.37",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.557728614227146,
+              "pc_pct": 0.6298107178522622,
+              "ws_p95": 109.12109375,
+              "ws_max": 115.2578125,
+              "private_p95": 89.97265625,
+              "private_max": 94.4609375
+            },
+            "Watchdog": {
+              "core_pct": 0.03906475851599145,
+              "pc_pct": 0.0032553965429992873,
+              "ws_p95": 48.71875,
+              "ws_max": 48.71875,
+              "private_p95": 29.31640625,
+              "private_max": 29.31640625
+            },
+            "Dashboard": {
+              "core_pct": 0.11979859278237377,
+              "pc_pct": 0.009983216065197814,
+              "ws_p95": 82.50390625,
+              "ws_max": 82.66796875,
+              "private_p95": 61.546875,
+              "private_max": 61.71875
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.372269099927507,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22564.390625,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22511.35546875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.544632203611355,
+            "pc_pct": 0.6287193503009463,
+            "ws_p95": 240.5703125,
+            "ws_max": 245.15234375,
+            "private_p95": 179.5625,
+            "private_max": 184.03515625
+          },
+          "disk_bytes": {
+            "*.sqlite*": 950272,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "Jinja2": "3.1.6",
+            "keyring": "25.7.0",
+            "MarkupSafe": "3.0.4",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "python-multipart": "0.0.37",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.406604759085501,
+              "pc_pct": 0.6172170632571251,
+              "ws_p95": 109.72265625,
+              "ws_max": 115.56640625,
+              "private_p95": 88.40625,
+              "private_max": 94.8046875
+            },
+            "Watchdog": {
+              "core_pct": 0.031251496873778484,
+              "pc_pct": 0.002604291406148207,
+              "ws_p95": 48.70703125,
+              "ws_max": 48.70703125,
+              "private_p95": 29.33984375,
+              "private_max": 29.33984375
+            },
+            "Dashboard": {
+              "core_pct": 0.10677594765207649,
+              "pc_pct": 0.00889799563767304,
+              "ws_p95": 82.9296875,
+              "ws_max": 83.05859375,
+              "private_p95": 61.765625,
+              "private_max": 61.8515625
+            }
+          }
+        },
+        {
+          "roles": [
+            "Trader",
+            "Watchdog",
+            "Dashboard"
+          ],
+          "ready_s": 16.852735199965537,
+          "host": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22605.171875,
+            "process_count": 10,
+            "cores": 12
+          },
+          "end": {
+            "total_mib": 32502.27734375,
+            "available_mib": 22576.1484375,
+            "process_count": 10,
+            "cores": 12
+          },
+          "other_processes_both_samples": 6,
+          "os": "Windows-11-10.0.26300-SP0",
+          "python": "3.14.3",
+          "checks": [
+            10,
+            30,
+            59,
+            59,
+            0
+          ],
+          "summary": {
+            "core_pct": 7.583599262351714,
+            "pc_pct": 0.6319666051959761,
+            "ws_p95": 240.2109375,
+            "ws_max": 245.37890625,
+            "private_p95": 178.77734375,
+            "private_max": 184.08203125
+          },
+          "disk_bytes": {
+            "*.sqlite*": 954368,
+            "*.log*": 0
+          },
+          "packages": {
+            "aiohappyeyeballs": "2.7.1",
+            "aiohttp": "3.14.5",
+            "aiosignal": "1.4.0",
+            "annotated-doc": "0.0.7",
+            "annotated-types": "0.8.0",
+            "anyio": "4.16.0",
+            "attrs": "26.1.0",
+            "click": "8.5.1",
+            "fastapi": "0.168.3",
+            "frozenlist": "1.8.0",
+            "h11": "0.16.0",
+            "idna": "3.22",
+            "jaraco.classes": "3.4.0",
+            "jaraco.context": "6.1.2",
+            "jaraco.functools": "4.6.0",
+            "Jinja2": "3.1.6",
+            "keyring": "25.7.0",
+            "MarkupSafe": "3.0.4",
+            "more-itertools": "11.2.1",
+            "multidict": "7.3.0",
+            "opentelemetry-api": "1.46.2",
+            "pip": "25.3",
+            "propcache": "0.5.4",
+            "pydantic": "2.14.4",
+            "pydantic_core": "2.50.5",
+            "python-multipart": "0.0.37",
+            "pywin32-ctypes": "0.2.3",
+            "richletsgo": "0.0.1",
+            "starlette": "1.11.2",
+            "typing_extensions": "4.16.0",
+            "typing-inspection": "0.4.5",
+            "uvicorn": "0.58.0",
+            "yarl": "1.25.1"
+          },
+          "per_role": {
+            "Trader": {
+              "core_pct": 7.328381979484108,
+              "pc_pct": 0.6106984982903424,
+              "ws_p95": 109.33203125,
+              "ws_max": 115.65234375,
+              "private_p95": 88.14453125,
+              "private_max": 94.7109375
+            },
+            "Watchdog": {
+              "core_pct": 0.06771070769956887,
+              "pc_pct": 0.005642558974964073,
+              "ws_p95": 48.91015625,
+              "ws_max": 48.91015625,
+              "private_p95": 29.51171875,
+              "private_max": 29.51171875
+            },
+            "Dashboard": {
+              "core_pct": 0.18750657516803687,
+              "pc_pct": 0.01562554793066974,
+              "ws_p95": 82.91796875,
+              "ws_max": 83.05078125,
+              "private_p95": 61.73828125,
+              "private_max": 61.91015625
+            }
+          }
+        }
+      ],
+      "worst": {
+        "core_pct": 7.71659196552551,
+        "pc_pct": 0.6430493304604592,
+        "ws_p95": 240.5703125,
+        "ws_max": 245.37890625,
+        "private_p95": 179.5625,
+        "private_max": 184.08203125
+      },
+      "ws_ok": false,
+      "private_ok": true,
+      "pc_ok": null
+    }
+  }
+}
