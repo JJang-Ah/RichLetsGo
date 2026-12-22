@@ -148,7 +148,7 @@ def run(
             pipeline.collect_selected(collector, guard, contracts, evidence, d98)
             print("selected collection complete; run audit")
         else:
-            report = pipeline.audit(store, contracts, evidence, d98)
+            report = pipeline.audit(store, contracts, evidence, d98, snapshot)
             target = directory / f"D114-{args.market}-input-audit.json"
             target.write_text(encode(report) + "\n", encoding="utf-8", newline="\n")
             print(encode({k: report["body"][k] for k in ("status", "gate2_inputs", "counts")}))

@@ -1,4 +1,4 @@
-"""Hand-checked announcement table: halts, splits, funding interval changes, earlier rounds.
+"""Hand-checked table: halts, splits, funding changes, earlier rounds, items without a copy.
 
 Only the listed fields are accepted, so no price, volume, turnover or funding rate can enter.
 """
@@ -12,7 +12,7 @@ from typing import Any
 from richletsgo.backtest.codec import digest
 
 from .contracts import Contract, ContractId
-from .rules import FIVE, HOUR, SEAL, InputError, Market, Span, merge
+from .rules import FIVE, HOUR, ITEMS, SEAL, InputError, Market, Span, merge
 
 SCHEMA = "D114-evidence-v1"
 TOP = {
@@ -27,12 +27,14 @@ TOP = {
     "splits",
     "funding_changes",
     "past_contracts",
+    "no_copies",
 }
 FIELDS: dict[str, dict[str, type]] = {
     "halts": {"start": int, "end": int},
     "splits": {"effective": int, "new": int, "old": int},
     "funding_changes": {"published": int, "effective": int, "interval": int, "first": int},
     "past_contracts": {"delist": int, "type": str, "region": str},
+    "no_copies": {"item": str},
 }
 TIMES = ("start", "end", "effective", "published", "first", "delist")
 
@@ -53,6 +55,8 @@ class Evidence:
     splits: dict[ContractId, list[tuple[int, int, int]]] = field(default_factory=dict)
     funding_changes: dict[ContractId, list[FundingChange]] = field(default_factory=dict)
     past: tuple[Contract, ...] = ()
+    # Items for which every preserved copy of that contract was searched without success.
+    no_copies: dict[ContractId, frozenset[str]] = field(default_factory=dict)
 
     def halted(self, contract: ContractId, start: int, end: int) -> bool:
         """True only when an announced halt covers all of [start, end)."""
@@ -79,6 +83,7 @@ def parse_evidence(value: dict[str, Any], market: Market) -> Evidence:
     splits: dict[ContractId, list[tuple[int, int, int]]] = {}
     changes: dict[ContractId, list[FundingChange]] = {}
     past = []
+    no_copies: dict[ContractId, frozenset[str]] = {}
     for kind, types in FIELDS.items():
         for row in value[kind]:
             contract = _checked(kind, row, types, market)
@@ -87,9 +92,14 @@ def parse_evidence(value: dict[str, Any], market: Market) -> Evidence:
             elif kind == "splits":
                 splits.setdefault(contract, []).append((row["effective"], row["new"], row["old"]))
             elif kind == "funding_changes":
-                changes.setdefault(contract, []).append(
+                known = changes.setdefault(contract, [])
+                if any(c.effective == row["effective"] for c in known):
+                    raise InputError(f"{contract.text()} has two funding changes at one time")
+                known.append(
                     FundingChange(row["published"], row["effective"], row["interval"], row["first"])
                 )
+            elif kind == "no_copies":
+                no_copies[contract] = no_copies.get(contract, frozenset()) | {row["item"]}
             else:
                 past.append(Contract(contract, contract.text(), row["delist"], "notice"))
     return Evidence(
@@ -99,6 +109,7 @@ def parse_evidence(value: dict[str, Any], market: Market) -> Evidence:
         {k: sorted(v) for k, v in splits.items()},
         {k: sorted(v, key=lambda c: (c.effective, c.published)) for k, v in changes.items()},
         tuple(past),
+        no_copies,
     )
 
 
@@ -112,11 +123,15 @@ def _checked(kind: str, row: dict[str, Any], types: dict[str, type], market: Mar
         raise InputError(f"{kind} row needs a contract and a notice id")
     # Inside the D104 seal only split notices may be recorded (common rules section 2).
     if market.name == "stock" and kind != "splits":
+        # An end exactly at the seal start lies outside: a halt end is exclusive, and an end
+        # inside the seal is recorded as its start.
         for name in TIMES:
-            if name in types and SEAL[0] < row[name] < SEAL[1]:
+            late = 1 if name in ("end", "delist") else 0
+            if name in types and SEAL[0] + late <= row[name] < SEAL[1]:
                 raise InputError(f"{kind} row reaches into the sealed range")
-        if kind == "halts" and row["start"] < SEAL[1] and SEAL[0] < row["end"]:
-            raise InputError("halt row reaches into the sealed range")
+        pair = {"halts": ("start", "end"), "funding_changes": ("effective", "first")}.get(kind)
+        if pair and row[pair[0]] < SEAL[0] and SEAL[1] <= row[pair[1]]:
+            raise InputError(f"{kind} row crosses the sealed range")
     if kind == "halts" and not row["start"] < row["end"]:
         raise InputError("halt must end after it starts")
     if kind == "splits" and (row["new"] < 1 or row["old"] < 1 or row["new"] == row["old"]):
@@ -128,6 +143,8 @@ def _checked(kind: str, row: dict[str, Any], types: dict[str, type], market: Mar
         or row["first"] < row["effective"]
     ):
         raise InputError("invalid funding interval change")
+    if kind == "no_copies" and (market.name != "stock" or row["item"] not in ITEMS):
+        raise InputError("missing copies are recorded per item for US stocks only")
     if kind == "past_contracts" and (
         market.name != "stock" or row["type"] != "stock" or row["region"] != "US"
     ):

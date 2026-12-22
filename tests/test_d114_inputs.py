@@ -9,6 +9,7 @@ import pytest
 from d98_fixtures import dataset
 from d114_fixtures import (
     OLD,
+    START,
     TINY_COIN,
     TINY_STOCK,
     Exchange,
@@ -28,7 +29,13 @@ from richletsgo.marketdata.bybit_public import BybitApiError, TransportError
 from richletsgo.research.d98.store import Store as D98Store
 from richletsgo.research.d114 import bundle as metadata
 from richletsgo.research.d114 import pipeline
-from richletsgo.research.d114.audit import funding_gaps, spec_gaps
+from richletsgo.research.d114.audit import (
+    Findings,
+    audit_inputs,
+    check_items,
+    check_marks,
+    item_states,
+)
 from richletsgo.research.d114.collect import Collector, signal_spans
 from richletsgo.research.d114.contracts import Contract, ContractId, coin_pool, stock_population
 from richletsgo.research.d114.d98 import verified_d98
@@ -50,6 +57,7 @@ from richletsgo.research.d114.rules import (
     verify_rules,
 )
 from richletsgo.research.d114.selection import weekly_lists
+from richletsgo.research.d114.settlements import check_settlements, window_changes
 from richletsgo.research.d114.store import Store, plain
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -198,7 +206,7 @@ def test_response_outside_the_request_is_an_incident_without_values(tmp_path):
     assert "77.7" not in encode(caught.value.details)
     logged = [r[0] for r in store.db.execute("SELECT value FROM log")]
     assert len(logged) == 1 and "77.7" not in logged[0]
-    assert store.times("trade5", A, 0, W + WEEK) == []
+    assert store.times("trade5", A, START, W + WEEK) == []
     store.close()
 
 
@@ -224,6 +232,27 @@ def row(**values):
         },
         {"past_contracts": [row(delist=SEAL[0] + DAY, type="stock", region="US")]},
         {"past_contracts": [row(delist=W, type="stock", region="KR")]},
+        {"funding_changes": [row(published=SEAL[0], effective=W, interval=HOUR, first=W)]},
+        {"funding_changes": [row(published=W, effective=W, interval=HOUR, first=SEAL[0])]},
+        {
+            "funding_changes": [
+                row(published=W, effective=SEAL[0], interval=HOUR, first=SEAL[1]),
+            ]
+        },
+        {
+            "funding_changes": [
+                row(published=W, effective=SEAL[0] - 1, interval=HOUR, first=SEAL[1]),
+            ]
+        },
+        {
+            "funding_changes": [
+                row(published=W, effective=W, interval=HOUR, first=W),
+                row(published=W, effective=W, interval=2 * HOUR, first=W),
+            ]
+        },
+        {"halts": [row(start=SEAL[0], end=SEAL[0] + 1)]},
+        {"no_copies": [row(item="price")]},
+        {"no_copies": [row(item="mark", value="10")]},
         {"sources_checked": []},
         {"checked_at": ""},
         {"covered": [STOCK.segments[0].data[0] + 1, STOCK.segments[-1].data[1]]},
@@ -238,6 +267,15 @@ def test_evidence_refuses_values_gaps_and_sealed_times(bad):
 def test_sealed_split_notice_without_prices_is_allowed():
     found = evidence(STOCK, splits=[row(effective=SEAL[0] + DAY, new=3, old=1)])
     assert found.splits[A] == [(SEAL[0] + DAY, 3, 1)]
+
+
+def test_an_end_at_the_seal_start_is_outside_the_seal():
+    found = evidence(
+        STOCK,
+        halts=[row(start=SEAL[0] - DAY, end=SEAL[0]), row(start=SEAL[1], end=SEAL[1] + DAY)],
+        past_contracts=[row(delist=SEAL[0], type="stock", region="US")],
+    )
+    assert found.halts[A][0] == (SEAL[0] - DAY, SEAL[0]) and found.past[0].delist == SEAL[0]
 
 
 # --- metadata bundle -------------------------------------------------------------------------
@@ -303,6 +341,43 @@ def test_unproven_status_stops_the_freeze(rows, closed):
     _, api, source = coin_setup(item("SYNAUSDT"), *rows, closed=closed)
     with pytest.raises(InputError):
         metadata.coin_bundle(api, source, Clock())
+
+
+@pytest.mark.parametrize("status", [None, "", " ", "None", "trading", "Suspended"])
+def test_the_same_unknown_status_twice_is_not_a_reason_to_exclude(status):
+    _, api, source = coin_setup(item("SYNAUSDT"), item("SYNBUSDT", status=status))
+    with pytest.raises(InputError, match="unknown status"):
+        metadata.coin_bundle(api, source, Clock())
+    exchange = Exchange(TINY_STOCK)
+    exchange.trading = [stock("SYNAUSDT"), stock("SYNBUSDT", status=status)]
+    guard, api = client(exchange, TINY_STOCK)
+    with pytest.raises(InputError, match="unknown status"):
+        metadata.stock_bundle(api, guard, Clock())
+
+
+@pytest.mark.parametrize(
+    "changed,message",
+    [
+        ({"marketRegion": "KR"}, "around F"),
+        ({"symbolType": "ETF"}, "around F"),
+        ({"settleCoin": "USDC"}, "around F"),
+        ({"marketRegion": None}, "not guessed"),
+        ({"marketRegion": ""}, "not guessed"),
+    ],
+)
+def test_stock_membership_change_only_in_the_second_pass_stops(changed, message):
+    exchange = Exchange(TINY_STOCK)
+    exchange.trading = [stock("SYNAUSDT"), stock("SYNBUSDT")]
+    guard, api = client(exchange, TINY_STOCK)
+
+    def edit(tail, q, rows):
+        asked = sum(c[1].get("status") == "Trading" for c in exchange.calls)
+        late = q.get("status") == "Trading" and asked == 2
+        return [rows[0], rows[1] | changed] if late else rows
+
+    exchange.edit = edit
+    with pytest.raises(InputError, match=message):
+        metadata.stock_bundle(api, guard, Clock())
 
 
 def test_change_around_f_and_slow_bundles_are_discarded():
@@ -483,7 +558,7 @@ def test_coin_pipeline_prices_only_selected_contracts_and_resumes(tmp_path):
     assert {q["symbol"] for _, q in exchange.calls} == {"SYNAUSDT"}
     assert min(int(q["start"]) for _, q in exchange.calls) == W - WEEK
     store = collector.store
-    assert store.times("mark5", A, 0, W + WEEK) == list(range(W, W + WEEK, 8 * HOUR))
+    assert store.times("mark5", A, START, W + WEEK) == list(range(W, W + WEEK, 8 * HOUR))
     count = len(exchange.calls)
     pipeline.collect_selected(collector, guard, found, proof, d98)
     assert len(exchange.calls) == count
@@ -587,7 +662,12 @@ def test_stock_pipeline_keeps_an_ended_contract_and_lists_its_substitutes(tmp_pa
     store = Store(tmp_path / "d114-stock.sqlite", TINY_STOCK)
     taken = metadata.stock_bundle(api, guard, Clock())
     store.save_document("bundle", taken)
-    proof = evidence(TINY_STOCK, digest(taken))
+    lots = ("qtyStep", "minOrderQty", "minNotionalValue", "maxMktOrderQty")
+    absent = [
+        {"symbol": "SYNGONEUSDT", "launch": OLD, "notice": "search log", "item": name}
+        for name in (*lots, "mark")
+    ]
+    proof = evidence(TINY_STOCK, digest(taken), no_copies=absent)
     found = pipeline.population(store, proof, exchange.trading)
     collector = Collector(store, api)
     pipeline.collect_hourly(collector, guard, found)
@@ -597,16 +677,19 @@ def test_stock_pipeline_keeps_an_ended_contract_and_lists_its_substitutes(tmp_pa
     assert names(week) == ["SYNAUSDT", "SYNGONEUSDT"]
     pipeline.collect_selected(collector, guard, found, proof)
     gone = ContractId("SYNGONEUSDT", OLD)
-    assert store.times("trade5", gone, 0, W + WEEK)[-1] == end - FIVE
-    assert store.times("funding", gone, 0, W + WEEK)[0] == W - 40 * DAY
-    report = pipeline.audit(store, found, proof)["body"]
+    assert store.times("trade5", gone, START, W + WEEK)[-1] == end - FIVE
+    assert store.times("funding", gone, START, W + WEEK)[0] == W - 40 * DAY
+    report = pipeline.audit(store, found, proof, snapshot=exchange.trading)["body"]
     assert (report["status"], report["problems"]) == ("READY", [])
-    assert {s.get("field", s["kind"]) for s in report["closed_stock_substitutes"]} == {
+    assert report["gate2_inputs"] == "READY"
+    # Without the search record the same absences stay undecided.
+    unsearched = evidence(TINY_STOCK, digest(taken))
+    blocked = pipeline.audit(store, found, unsearched, snapshot=exchange.trading)["body"]
+    assert (blocked["status"], blocked["gate2_inputs"]) == ("INPUT_UNDECIDED", "UNDECIDED")
+    assert blocked["closed_stock_substitutes"] == []
+    assert {s.get("item", s["kind"]) for s in report["closed_stock_substitutes"]} == {
         "missing_mark",
-        "qtyStep",
-        "minOrderQty",
-        "minNotionalValue",
-        "maxMktOrderQty",
+        *lots,
     }
     store.close()
     assert [p.name for p in tmp_path.iterdir()] == ["d114-stock.sqlite"]
@@ -634,11 +717,25 @@ def times_from(gaps):
     return result
 
 
+def settled(times, relevant, proof=None):
+    proof = proof or evidence()
+    changes = window_changes(proof.funding_changes.get(A, []), COIN.segments, 0)
+    return check_settlements(times, A, proof, changes, relevant)
+
+
+def change(effective, interval, first):
+    return row(published=W - DAY, effective=effective, interval=interval * HOUR, first=first)
+
+
+def offsets(found):
+    return [(p["kind"], (p["at"] - W) // HOUR) for p in found]
+
+
 @pytest.mark.parametrize(
-    "gaps,problems,transitions",
+    "gaps,problems,notes",
     [
         ([8, 8, 8], 0, 0),
-        ([8, 8, 4, 4], 0, 0),
+        ([8, 8, 4, 4], 0, 1),  # accepted as an estimate, and listed as one
         ([1, 3, 4, 4], 1, 1),  # the first gap has no earlier neighbour to prove it
         ([1, 1, 1, 1, 1, 3, 4, 4], 0, 1),  # hourly to four-hourly, landing on the new grid
         ([4, 4, 8, 4, 4], 1, 0),  # one settlement absent
@@ -650,33 +747,259 @@ def times_from(gaps):
         ([4, 4, 8], 1, 0),  # the last gap cannot prove a new interval
     ],
 )
-def test_funding_gap_rule(gaps, problems, transitions):
+def test_neighbour_estimate_without_a_notice(gaps, problems, notes):
     times = times_from(gaps)
-    found, changed = funding_gaps(times, A, evidence(), [(W, times[-1] + 1)])
-    assert (len(found), len(changed)) == (problems, transitions)
+    found, noted = settled(times, [(W, times[-1] + 1)])
+    assert (len(found), len(noted)) == (problems, notes)
+    assert settled(times, [(times[-1] + 3 * DAY, times[-1] + 4 * DAY)])[0][0]["kind"] != (
+        "funding_gap"
+    )
 
 
-def test_announced_interval_change_explains_a_gap_and_far_gaps_do_not_matter():
-    times = times_from([4, 4, 8, 4, 4])
-    change = row(published=W, effective=times[2] + 1, interval=8 * HOUR, first=times[3])
-    proof = evidence(funding_changes=[change])
-    found, changed = funding_gaps(times, A, proof, [(W, times[-1])])
-    assert found == [] and [c["announced"] for c in changed] == [True]
-    later = [(times[-1] + 3 * DAY, times[-1] + 4 * DAY)]
-    assert funding_gaps(times, A, evidence(), later) == ([], [])
+def test_announced_interval_finds_two_missing_settlements_the_estimate_would_accept():
+    times = [W + h * HOUR for h in (0, 1, 2, 4, 6, 7, 8)]
+    span = [(W, W + 9 * HOUR)]
+    assert settled(times, span)[0] == []
+    proof = evidence(funding_changes=[change(W, 1, W)])
+    assert offsets(settled(times, span, proof)[0]) == [
+        ("funding_missing", 3),
+        ("funding_missing", 5),
+    ]
 
 
-def test_specification_gaps_block_the_right_verdict():
-    full = item("SYNAUSDT")
-    tiers = {"rows": [{"riskLimitValue": "1", "maintenanceMargin": "0.01", "maxLeverage": "5"}]}
-    assert spec_gaps(full, tiers) == {}
-    assert spec_gaps(full | {"priceFilter": {}}, tiers) == {"tickSize": "market"}
-    assert spec_gaps(full, {"rows": [], "refused": "x"}) == {"risk_tiers": "gate2"}
-    blank = {"rows": [{**tiers["rows"][0], "maxLeverage": ""}]}
-    assert spec_gaps(full, blank) == {"risk_tiers": "gate2"}
+@pytest.mark.parametrize("announced", [True, False])
+def test_missing_first_and_last_settlements_are_found(announced):
+    proof = evidence(funding_changes=[change(W - 2 * DAY, 1, W - 2 * DAY)] if announced else [])
+    full = [W + h * HOUR for h in range(-48, 24)]
+    span = [(W, W + DAY)]
+    assert settled(full, span, proof) == ([], [])
+    tail = settled(full[:-1], span, proof)[0]
+    head = settled([t for t in full if t != W], span, proof)[0]
+    if announced:
+        assert (offsets(tail), offsets(head)) == (
+            [("funding_missing", 23)],
+            [("funding_missing", 0)],
+        )
+    else:
+        assert (offsets(tail), offsets(head)) == ([("funding_tail", 22)], [("funding_gap", -1)])
+    # Nothing at or before the start leaves the first settlement unproven.
+    assert settled([t for t in full if t > W], span)[0][0]["kind"] == "funding_head"
+
+
+@pytest.mark.parametrize("announced", [True, False])
+def test_a_short_halt_never_excuses_a_long_gap(announced):
+    full = [W + h * HOUR for h in range(-48, 24)]
+    times = [t for t in full if not W + 5 * HOUR <= t < W + 9 * HOUR]
+    changes = [change(W - 2 * DAY, 1, W - 2 * DAY)] if announced else []
+    for end, missing in ((9, 0), (6, 3)):
+        halts = [row(start=W + 5 * HOUR, end=W + end * HOUR)]
+        proof = evidence(funding_changes=changes, halts=halts)
+        found, noted = settled(times, [(W, W + DAY)], proof)
+        if announced:
+            assert (len(found), len(noted)) == (missing, 4 - missing)
+        else:
+            assert offsets(found) == ([("funding_gap", 4)] if missing else [])
+
+
+def test_announced_change_is_checked_on_both_sides():
+    span = [(W, W + DAY)]
+    before = [W + h * HOUR for h in range(-48, 9, 8)]
+    proof = evidence(funding_changes=[change(W + 8 * HOUR, 4, W + 12 * HOUR)])
+    good = before + [W + h * HOUR for h in (12, 16, 20)]
+    assert settled(good, span, proof) == ([], [])
+    # The old settlement at the effective time, the announced first one and the last one.
+    for hour, kind in ((8, "funding_tail"), (12, "funding_missing"), (20, "funding_missing")):
+        found = settled([t for t in good if t != W + hour * HOUR], span, proof)[0]
+        assert found[0]["kind"] == kind
+    # A settlement the notice rules out contradicts it, and so does an unannounced return.
+    extra = settled(sorted([*good, W + 13 * HOUR]), span, proof)[0]
+    assert offsets(extra) == [("funding_unexpected", 13)]
+    back = evidence(
+        funding_changes=[
+            change(W + 8 * HOUR, 4, W + 12 * HOUR),
+            change(W + 16 * HOUR, 1, W + 17 * HOUR),
+        ]
+    )
+    hourly_end = before + [W + h * HOUR for h in (12, 16, *range(17, 24))]
+    assert settled(hourly_end, span, back) == ([], [])
+    assert settled(hourly_end, span, proof)[0]
+    # A notice whose first settlement comes too late leaves a hole of its own.
+    late = evidence(funding_changes=[change(W + 8 * HOUR, 1, W + 20 * HOUR)])
+    times = before + [W + h * HOUR for h in range(20, 24)]
+    assert offsets(settled(times, span, late)[0]) == [("funding_gap", 8)]
+
+
+def test_a_notice_before_the_seal_is_not_carried_over_it():
+    early = row(published=0, effective=SEAL[0] - DAY, interval=HOUR, first=SEAL[0] - DAY)
+    late = row(published=SEAL[1], effective=SEAL[1] + DAY, interval=HOUR, first=SEAL[1] + DAY)
+    known = evidence(STOCK, funding_changes=[early, late]).funding_changes[A]
+    assert window_changes(known, STOCK.segments, 0) == known
+    assert window_changes(known, STOCK.segments, 1) == known[1:]
+
+
+# --- closed stock substitutes ----------------------------------------------------------------
+
+TIERS = {"rows": [{"riskLimitValue": "1", "maintenanceMargin": "0.01", "maxLeverage": "5"}]}
+
+
+def checked_items(live, tiers=TIERS, copy=None, searched=(), delist=W):
+    found = Findings()
+    proof = evidence(STOCK, no_copies=[row(item=name) for name in searched])
+    check_items(Contract(A, "a", delist), item_states(live, tiers), copy, proof, found)
+    return {
+        name: [(p["kind"], p["item"]) for p in getattr(found, name)]
+        for name in ("problems", "gate2", "substitutes", "preserved")
+        if getattr(found, name)
+    }
+
+
+def lot(**values):
+    full = stock("SYNAUSDT", status="Closed", end=W)
+    return full | {"lotSizeFilter": full["lotSizeFilter"] | values}
+
+
+@pytest.mark.parametrize("bad", ["abc", "-0.1", "0", "NaN"])
+def test_a_broken_specification_value_is_never_absence(bad):
+    broken = {"problems": [("invalid_spec", "qtyStep")]}
+    assert checked_items(lot(qtyStep=bad), copy=lot(), searched=["qtyStep"]) == broken
+    assert checked_items(lot(qtyStep=bad), delist=None) == broken
+    tiers = {"rows": [{**TIERS["rows"][0], "maintenanceMargin": bad}]}
+    assert checked_items(lot(), tiers, searched=["risk_tiers"]) == {
+        "problems": [("invalid_spec", "risk_tiers")]
+    }
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+def test_absence_needs_the_answer_and_every_copy(empty):
+    live = lot(qtyStep=empty)
+    item_ = ("missing_spec", "qtyStep")
+    assert checked_items(lot()) == {}
+    assert checked_items(live, copy=lot()) == {"preserved": [("preserved_spec", "qtyStep")]}
+    assert checked_items(live) == {"gate2": [("unproven_absence", "qtyStep")]}
+    assert checked_items(live, copy=live) == {"gate2": [("unproven_absence", "qtyStep")]}
+    assert checked_items(live, copy=live, searched=["qtyStep"]) == {"substitutes": [item_]}
+    conflict = {"problems": [("copy_conflict", "qtyStep")]}
+    assert checked_items(live, copy=lot(qtyStep="abc"), searched=["qtyStep"]) == conflict
+    assert checked_items(live, copy=lot(), searched=["qtyStep"]) == conflict
+    # A contract still trading at the freeze never gets a copy or a substitute.
+    assert checked_items(live, copy=lot(), delist=None) == {"gate2": [item_]}
+    no_tick = lot() | {"priceFilter": {}}
+    assert checked_items(no_tick) == {"problems": [("unproven_absence", "tickSize")]}
+
+
+def test_risk_table_absence_needs_a_normal_or_refused_answer():
+    substitute = {"substitutes": [("missing_spec", "risk_tiers")]}
+    for tiers in ({"rows": []}, {"rows": [{**TIERS["rows"][0], "maxLeverage": ""}]}):
+        assert checked_items(lot(), tiers, searched=["risk_tiers"]) == substitute
+    unproven = {"gate2": [("unproven_absence", "risk_tiers")]}
+    assert checked_items(lot(), None, searched=["risk_tiers"]) == unproven
+    assert checked_items(lot(), {"rows": []}) == unproven
+
+
+def mark_run(tmp_path, *, mark="100", trade="100", closed=True, page=True, searched=True):
+    store = Store(tmp_path / "d114-stock.sqlite", TINY_STOCK)
+    if mark is not None:
+        store.put("mark5", A, [[str(W), mark]], "m", {})
+    if trade is not None:
+        store.put("trade5", A, [[str(W), trade, trade, trade, trade, "1", "1"]], "t", {})
+    halts = [row(start=W, end=W + FIVE)]
+    copies = [row(item="mark")] if searched else []
+    proof = evidence(TINY_STOCK, halts=halts, no_copies=copies)
+    contract, found = Contract(A, "a", W + DAY if closed else None), Findings()
+    check_marks(store, contract, [W], [(W, W)] if page else [], proof, closed, found)
+    store.close()
+    return [p["kind"] for p in found.problems], [p["kind"] for p in found.substitutes]
+
+
+@pytest.mark.parametrize(
+    "case,problems,substitutes",
+    [
+        ({}, [], []),
+        ({"mark": "0"}, ["invalid_mark"], []),
+        ({"mark": "0", "closed": False}, ["invalid_mark"], []),
+        ({"mark": "-1"}, ["invalid_mark"], []),
+        ({"mark": None}, [], ["missing_mark"]),
+        ({"mark": None, "closed": False}, ["missing_mark"], []),
+        ({"mark": None, "trade": None}, ["missing_mark_substitute"], []),  # an announced halt too
+        ({"mark": None, "trade": "0"}, ["missing_mark_substitute"], []),
+        ({"mark": None, "page": False}, ["missing_mark"], []),  # never asked is not absent
+        ({"mark": None, "searched": False}, ["unproven_absence"], []),
+    ],
+)
+def test_settlement_mark_or_its_proven_substitute(tmp_path, case, problems, substitutes):
+    assert mark_run(tmp_path, **case) == (problems, substitutes)
 
 
 # --- storage and D98 identity ----------------------------------------------------------------
+
+
+def test_no_local_read_or_write_touches_the_seal(tmp_path):
+    store = Store(tmp_path / "d114-stock.sqlite", STOCK)
+    start, end = SEAL
+    for first, last in (
+        (start - DAY, end + DAY),
+        (start - 1, start + 1),
+        (start, end),
+        (end - 1, end),
+    ):
+        for read in (store.times, lambda *a: list(store.rows(*a))):
+            with pytest.raises(ValueError, match="allowed windows"):
+                read("funding", A, first, last)
+    with pytest.raises(ValueError, match="allowed windows"):
+        store.put("funding", A, [[str(start - 1), "0"], [str(start), "0"]], "p", {})
+    assert store.times("funding", A, start - DAY, start) == []
+    store.close()
+
+
+def test_stock_steps_ask_the_store_window_by_window():
+    calls = []
+
+    class Recorder:
+        market = STOCK
+
+        def document(self, key):
+            listed = [{"symbol": A.symbol, "launch": contract.id.launch}]
+            weeks = [(0, epoch("2026-05-25")), (1, epoch("2026-12-14"))]
+            return {"weeks": [{"segment": i, "week": w, "selected": listed} for i, w in weeks]}
+
+        def times(self, series, contract, start, end):
+            calls.append((series, start, end))
+            return list(range(start, end, FIVE)) if series == "trade5" else []
+
+        def rows(self, series, contract, start, end):
+            calls.append((series, start, end))
+            return iter(())
+
+        def pages(self):
+            return iter(())
+
+        def page(self, key):
+            return {"rows": 0}
+
+        def data_hash(self):
+            return ""
+
+    contract = Contract(ContractId(A.symbol, epoch("2026-04-22")), "a")
+    store = Recorder()
+    exchange = Exchange(STOCK)
+    guard, api = client(exchange, STOCK)
+    found = {contract.id: contract}
+    pipeline.collect_selected(Collector(store, api), guard, found, evidence(STOCK))
+    audit_inputs(
+        STOCK,
+        store,
+        found,
+        pipeline.selection(store),
+        evidence(STOCK),
+        pipeline.settlement_times(STOCK, store, None),
+        {contract.id: (None, None)},
+        {},
+        None,
+    )
+    assert exchange.calls == [] and {c[0] for c in calls} >= {"funding", "trade5", "trade60"}
+    assert all(STOCK.segment_of(start, end) for _, start, end in calls)
+    funding = {c[1:] for c in calls if c[0] == "funding"}
+    assert {segment.data for segment in STOCK.segments} <= funding
 
 
 def test_store_refuses_other_files_and_changed_rows(tmp_path):
@@ -691,7 +1014,7 @@ def test_store_refuses_other_files_and_changed_rows(tmp_path):
         store.put("trade5", A, [[values[0], "100.01", *values[2:]]], "p", {})
     with pytest.raises(InputError):
         store.put("trade5", A, [[str(W + FIVE), "NaN", *values[2:]]], "p", {})
-    assert store.times("trade5", A, 0, W + WEEK) == [W]
+    assert store.times("trade5", A, START, W + WEEK) == [W]
     store.close()
     texts = ("1.50", "10", "0.000", "-0.0", "1E-7")
     assert [plain(t) for t in texts] == ["1.5", "10", "0", "0", "0.0000001"]

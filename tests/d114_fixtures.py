@@ -16,6 +16,7 @@ SPAN = (Segment((W - 40 * DAY, W + 7 * DAY), (W, W + 7 * DAY)),)
 TINY_COIN = Market("coin", SPAN, 2)
 TINY_STOCK = Market("stock", SPAN, 2)
 OLD = W - 100 * DAY
+START = W - 40 * DAY
 
 
 def pool(*contracts):
@@ -145,6 +146,7 @@ def table(market, bundle_sha256="b", **rows):
         "splits": [],
         "funding_changes": [],
         "past_contracts": [],
+        "no_copies": [],
         **rows,
     }
 

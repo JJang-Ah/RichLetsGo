@@ -19,6 +19,14 @@ HOUR = 60 * MINUTE
 DAY = 24 * HOUR
 WEEK = 7 * DAY
 MIN_TURNOVER = Decimal(5_000_000)
+# Specification fields by response group; the risk table and the mark series are whole items.
+SPEC = {
+    "priceFilter": ("tickSize",),
+    "lotSizeFilter": ("qtyStep", "minOrderQty", "minNotionalValue", "maxMktOrderQty"),
+    "leverageFilter": ("minLeverage", "maxLeverage", "leverageStep"),
+}
+RISK_TIERS, MARK = "risk_tiers", "mark"
+ITEMS = frozenset({*(name for names in SPEC.values() for name in names), RISK_TIERS, MARK})
 EMA_BARS = 120  # completed 60-minute bars needed before the first signal
 
 type Span = tuple[int, int]  # [start, end) in UTC milliseconds

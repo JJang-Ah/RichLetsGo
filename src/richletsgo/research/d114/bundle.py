@@ -20,6 +20,9 @@ from .rules import MINUTE, InputError
 LIMIT = 30 * MINUTE
 Clock = Callable[[], int]
 State = tuple[str, int]  # status and end time (0 = none)
+# Every documented status. Anything else, null and blank included, is unknown, not "not Trading".
+STATUSES = frozenset({"PreLaunch", "PendingOpen", "Trading", "Delivering", "Closed"})
+CLASS = ("symbolType", "marketRegion", "contractType", "quoteCoin", "settleCoin")
 
 
 def coin_bundle(client: Client, pool: dict[str, Any], clock: Clock) -> dict[str, Any]:
@@ -102,14 +105,19 @@ def _coin_state(client: Client, contract: Contract, clock: Clock) -> tuple[State
         if len(rows) != 1 or rows[0]["status"] != "Closed":
             raise InputError(f"{symbol} status at F is unproven")
     item = rows[0]
-    status, end = str(item["status"]), int(item["deliveryTime"])
+    status, end = _status(item), int(item["deliveryTime"])
     if status == "Trading" and end and end <= clock():
         raise InputError(f"{symbol} is Trading after its end time")
     if status == "Closed" and not launch < end <= clock():
         raise InputError(f"{symbol} is Closed without a past end time")
-    if not status:
-        raise InputError(f"{symbol} has no status")
     return (status, end), item
+
+
+def _status(row: dict[str, Any]) -> str:
+    status = row.get("status")
+    if not isinstance(status, str) or status not in STATUSES:
+        raise InputError(f"{row.get('symbol')} has an unknown status")
+    return status
 
 
 def coin_contracts(bundle: dict[str, Any]) -> dict[ContractId, Contract]:
@@ -125,6 +133,7 @@ def coin_contracts(bundle: dict[str, Any]) -> dict[ContractId, Contract]:
 def stock_bundle(client: Client, guard: Guard, clock: Clock) -> dict[str, Any]:
     first = clock()
     lists = {status: client.stock_list(status) for status in ("Trading", "Closed")}
+    before = {status: _states(status, rows) for status, rows in lists.items()}
     if any(0 < int(r["deliveryTime"]) <= clock() for r in lists["Trading"]):
         raise InputError("a Trading stock is past its end time")
     us = {status: [r for r in rows if _maybe_us(r)] for status, rows in lists.items()}
@@ -142,7 +151,7 @@ def stock_bundle(client: Client, guard: Guard, clock: Clock) -> dict[str, Any]:
             _in_time(first, clock())
     freeze = clock()
     for status in ("Trading", "Closed"):
-        if _states(client.stock_list(status)) != _states(lists[status]):
+        if _states(status, client.stock_list(status)) != before[status]:
             raise InputError(f"{status} stock list changed around F; restart in a new database")
         _in_time(first, clock())
     return {
@@ -158,15 +167,20 @@ def stock_bundle(client: Client, guard: Guard, clock: Clock) -> dict[str, Any]:
 
 
 def _maybe_us(row: dict[str, Any]) -> bool:
-    if not row.get("symbolType") or not row.get("marketRegion"):
-        raise InputError(f"{row.get('symbol')} has no type or region; not guessed")
+    if any(not isinstance(row.get(name), str) or not row[name].strip() for name in CLASS):
+        raise InputError(f"{row.get('symbol')} has no type, region or coin; not guessed")
     return is_us_stock(row)
 
 
-def _states(rows: list[dict[str, Any]]) -> set[tuple[str, ...]]:
-    result: set[tuple[str, ...]] = {
-        (r["symbol"], str(r["launchTime"]), r["status"], str(r["deliveryTime"])) for r in rows
-    }
+def _states(status: str, rows: list[dict[str, Any]]) -> set[tuple[str, ...]]:
+    """Identity, state and everything that decides membership of the US population."""
+    result: set[tuple[str, ...]] = set()
+    for row in rows:
+        if _status(row) != status:
+            raise InputError(f"{row['symbol']} is not {status} in the {status} list")
+        _maybe_us(row)
+        times = str(int(row["launchTime"])), str(int(row["deliveryTime"]))
+        result.add((row["symbol"], *times, *(str(row[name]) for name in CLASS)))
     if len(result) != len(rows):
         raise InputError("duplicate instrument in one list")
     return result

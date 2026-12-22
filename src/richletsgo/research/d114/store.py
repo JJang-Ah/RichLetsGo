@@ -3,7 +3,7 @@
 import hashlib
 import json
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -105,7 +105,7 @@ class Store:
         self,
         series: str,
         contract: ContractId,
-        rows: Iterable[list[str]],
+        rows: list[list[str]],
         page: str,
         info: dict[str, Any],
     ) -> None:
@@ -118,6 +118,8 @@ class Store:
         ]
         if any(len(v) != len(columns) + 3 for v in values):
             raise InputError(f"short {series} row")
+        for row in rows:
+            self.market.segment_of(int(row[0]), int(row[0]) + 1)
         marks = ",".join("?" * (len(columns) + 3))
         with self.db:
             for value in values:
@@ -133,7 +135,8 @@ class Store:
     def rows(
         self, series: str, contract: ContractId, start: int, end: int
     ) -> Iterator[tuple[Any, ...]]:
-        """(time, values as text...) for start <= time < end."""
+        """(time, values as text...) for start <= time < end, inside one allowed window."""
+        self.market.segment_of(start, end)
         columns = ",".join(SERIES[series])
         yield from self.db.execute(
             f"SELECT time,{columns} FROM {series} "
@@ -142,6 +145,7 @@ class Store:
         )
 
     def times(self, series: str, contract: ContractId, start: int, end: int) -> list[int]:
+        self.market.segment_of(start, end)
         return [
             r[0]
             for r in self.db.execute(

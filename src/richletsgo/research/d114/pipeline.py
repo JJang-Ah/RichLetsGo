@@ -12,7 +12,7 @@ from .contracts import Contract, ContractId
 from .d98 import D98Source
 from .evidence import Evidence
 from .guard import Guard
-from .rules import InputError, Market
+from .rules import InputError, Market, Span
 from .selection import selected_weeks, weekly_lists
 from .store import Store
 
@@ -102,26 +102,24 @@ def collect_selected(
         collector.bars("trade5", contract, spans)
         if market.name == "stock":
             collector.funding(contract, funding_spans(market, contract, weeks[contract_id]))
-        times = settlement_times(market, store, d98)(contract_id)
+        settlements = settlement_times(market, store, d98)
         due = [
             t
-            for start, end in trade_spans(market, contract, weeks[contract_id])
-            for t in times
-            if start <= t < end
+            for span in trade_spans(market, contract, weeks[contract_id])
+            for t in settlements(contract_id, span)
         ]
         collector.marks(contract, due)
 
 
 def settlement_times(
     market: Market, store: Store, d98: D98Source | None
-) -> Callable[[ContractId], list[int]]:
-    """All settlements in the allowed windows; stock windows are never joined over the seal."""
-    first, last = market.segments[0].data[0], market.segments[-1].data[1]
+) -> Callable[[ContractId, Span], list[int]]:
+    """Settlements inside one span; the caller never asks for a span across the seal."""
     if market.name == "coin":
         if d98 is None:
             raise ValueError("coin settlements come from the verified D98 dataset")
-        return lambda contract: d98.settlements(contract, first, last)
-    return lambda contract: store.times("funding", contract, first, last)
+        return lambda contract, span: d98.settlements(contract, *span)
+    return lambda contract, span: store.times("funding", contract, *span)
 
 
 def audit(
@@ -129,19 +127,28 @@ def audit(
     contracts: dict[ContractId, Contract],
     evidence: Evidence,
     d98: D98Source | None = None,
+    snapshot: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     saved = store.document("bundle")
+    copies: dict[ContractId, dict[str, Any]] = {}
     if store.market.name == "coin":
         specs = {
             ContractId(r["symbol"], r["launch"]): (r["instrument"], r["tiers"])
             for r in saved["contracts"]
         }
     else:
-        rows = {
-            ContractId(r["symbol"], int(r["launchTime"])): r
-            for r in (*saved["trading"], *saved["closed"])
-        }
+        if snapshot is None:
+            raise ValueError("closed stock items need the preserved 2026-11-10 list")
+        rows, copies = (
+            {ContractId(r["symbol"], int(r["launchTime"])): r for r in listed}
+            for listed in ((*saved["trading"], *saved["closed"]), snapshot)
+        )
         tiers = {ContractId(r["symbol"], r["launch"]): r for r in saved["tiers"]}
+        # The risk table is keyed by symbol only, so an earlier round cannot be asked for.
+        named = {c.symbol for c in rows}
+        for contract in contracts:
+            if contract not in rows and contract.symbol in named:
+                tiers[contract] = {"rows": [], "refused": "symbol names a later round"}
         specs = {c: (rows.get(c), tiers.get(c)) for c in contracts}
     report = audit_inputs(
         store.market,
@@ -151,6 +158,7 @@ def audit(
         evidence,
         settlement_times(store.market, store, d98),
         specs,
+        copies,
         None if d98 is None else d98.candles,
     )
     body = report["body"] | {
