@@ -7,7 +7,7 @@
 1. 같은 사용자 계정의 Windows 자격 증명 관리자에 기존 Trader control token과 Telegram bot 항목을 준비한다. Watchdog은 Bybit 키를 읽지 않는다. 토큰 값을 인자/파일에 넣지 않는다.
 2. 기존 설정에 `config.example.toml`의 `[watchdog]` 항목을 명시한다. 경로는 설정 파일 부모 기준이다. `state_dir`는 해당 환경 전용 로컬 폴더로 둔다. 예시는 10초 점검, 120초 지속 후 알림, 900초 반복, 봉 3900초, 여유 5GiB, 600초 안 최대 5회 시작, 재시작 간격 30초다. 운용자가 확정할 운영 값이며 위험 한도는 아니다.
 3. Watchdog은 `control.port`(AppConfig의 trader_port)의 `127.0.0.1 /watchdog`만 GET한다. 리디렉션·환경 프록시를 사용하지 않는다. DB는 mode=ro/query_only로 meta.environment 한 행만 확인한다. DB 장애가 Bot 경로를 막지 않는다. 주기적 감시 알림은 메모리 상태이며 Watchdog 재시작 후 지속 시간부터 다시 센다. Telegram 전달 exactly-once는 보장하지 않는다.
-4. Trader와 Dashboard를 사용할 Python 환경에 패키지를 설치한다. 서비스 계정에 코드 읽기, 설정 읽기, log/state/DB/backup 폴더 권한을 준다. 시크릿 값을 로그에 붙여넣지 않는다. 저장소에 Dashboard 코드가 있어도 배포 경로를 명시하지 않으면 해당 서비스만 생략한다.
+4. 프로젝트 루트에서 서비스에 사용할 Python으로 설치한다. Trader·Watchdog만 사용하면 `& $VenvPython -m pip install .`을 실행하고 등록 명령에서 `-DashboardPath $DashboardDeployPath`를 뺀다. Dashboard까지 등록하면 먼저 `& $VenvPython -m pip install ".[dashboard]"`를 실행하고 `& $VenvPython -c "import jinja2, python_multipart, richletsgo_dashboard.app"`가 성공하는지 확인한다. 기본 설치에 화면 경로를 주면 시작 실패가 반복돼 재시작 한도에 걸릴 수 있다. 서비스 계정에 코드 읽기, 설정 읽기, log/state/DB/backup 폴더 권한을 준다. 시크릿 값을 로그에 붙여넣지 않는다. 저장소에 Dashboard 코드가 있어도 배포 경로를 명시하지 않으면 해당 서비스만 생략한다.
 
 ## 등록 (관리자 PowerShell)
 

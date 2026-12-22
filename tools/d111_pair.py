@@ -40,13 +40,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("before", "core", "dashboard", "output"):
         parser.add_argument("--" + key, required=True, type=Path)
+    parser.add_argument("--before-dashboard", type=Path, help="Optional screen-enabled baseline")
     parser.add_argument("--smoke", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=False)
     for name in ("before", "after"):
         (args.output / name).mkdir()
     for n, screen, name in sequence(1 if args.smoke else 3):
-        python = args.before if name == "before" else (args.dashboard if screen else args.core)
+        baseline = args.before_dashboard if screen and args.before_dashboard else args.before
+        python = baseline if name == "before" else (args.dashboard if screen else args.core)
         output = args.output / name / f"{n}-{int(screen)}.json"
         print(n, screen, name, flush=True)
         subprocess.run(
