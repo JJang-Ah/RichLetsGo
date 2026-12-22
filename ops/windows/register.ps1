@@ -7,6 +7,7 @@ param(
     [Parameter(Mandatory)][string]$ServiceUser,
     [Parameter(Mandatory)][string]$LogDirectory,
     [string]$DashboardPath,
+    [switch]$DashboardAutoStart,
     [string]$BackupTime = '03:15'
 )
 $ErrorActionPreference = 'Stop'
@@ -21,6 +22,13 @@ if (-not ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Pri
 $Nssm = (Resolve-Path -LiteralPath $Nssm).Path
 $Python = (Resolve-Path -LiteralPath $Python).Path
 $Config = (Resolve-Path -LiteralPath $Config).Path
+. "$PSScriptRoot/roles.ps1"
+$roles = Get-InstallationRoles $DashboardPath $Python
+foreach ($role in $roles) {
+    if (Get-Service -Name "RichLetsGo-$role" -ErrorAction SilentlyContinue) {
+        throw "Service already exists: RichLetsGo-$role"
+    }
+}
 $RestartDelaySeconds = & $Python -c 'import sys; from pathlib import Path; from richletsgo_watchdog.config import load; print(load(Path(sys.argv[1])).restart_delay)' $Config
 if ($LASTEXITCODE -ne 0) { throw 'Watchdog configuration invalid.' }
 $RestartDelaySeconds = [int]$RestartDelaySeconds
@@ -40,9 +48,6 @@ function Arguments-For([string]$Module, [string]$Role) {
     if ($LASTEXITCODE -ne 0) { throw 'Argument construction failed.' }
     return $value
 }
-$roles = @('Trader', 'Watchdog')
-if ($DashboardPath -and (Test-Path -LiteralPath $DashboardPath)) { $roles += 'Dashboard' }
-else { Write-Host 'Dashboard path missing; skipping Dashboard service only.' }
 foreach ($role in $roles) {
     $name = "RichLetsGo-$role"
     if (Get-Service -Name $name -ErrorAction SilentlyContinue) { throw "Service already exists: $name" }
@@ -68,7 +73,7 @@ foreach ($role in $roles) {
     Invoke-Nssm @('edit', $name)
     $service = Get-CimInstance Win32_Service -Filter "Name='$name'"
     if ($service.StartName -ne $ServiceUser) { throw 'Service user mismatch; service remains disabled.' }
-    Invoke-Nssm @('set', $name, 'Start', 'SERVICE_AUTO_START')
+    Invoke-Nssm @('set', $name, 'Start', (Get-StartupMode $role $DashboardAutoStart))
 }
 $backupArgs = Arguments-For 'richletsgo.storage' 'backup'
 $action = New-ScheduledTaskAction -Execute $Python -Argument $backupArgs -WorkingDirectory (Split-Path -Parent $Config)
