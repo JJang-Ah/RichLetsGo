@@ -1,0 +1,88 @@
+"""argv: world(0=real, k=shuffled seed k) ; walk-forward regime portfolios on four coins, 1h bars, funding included"""
+import sys,json,numpy as np; from slib import ema,rm,rs,hh,rsi,state
+np.seterr(all='ignore'); COST=.00075
+def world(seed,cut=None):
+    z=np.load('four.npz'); n=int(z['n'])//24*24; o,h,l,c=(z[k][:n].copy() for k in 'ohlc'); f=z['fund'][1:n+1].copy()   # f[t]: funding settled at the end of hour t
+    for a in(o,h,l,c):
+        for q in range(4):
+            b=np.isnan(a[:,q])
+            if b.any(): i=np.where(b,0,np.arange(n)); np.maximum.accumulate(i,out=i); a[:,q]=a[i,q]
+    if seed:
+        k=np.random.default_rng(seed).permutation(n//24); k=(k[:,None]*24+np.arange(24)).ravel(); r,u,d=(np.log(x/o)[k] for x in(c,h,l)); L=np.cumsum(r,0)+np.log(o[0]); O=np.r_[np.log(o[:1]),L[:-1]]; o,c,h,l,f=np.exp(O),np.exp(L),np.exp(O+u),np.exp(O+d),f[k]
+    if cut: o,h,l,c,f=(x[:cut] for x in(o,h,l,c,f))
+    return o,h,l,c,f
+def pool(h,l,c):
+    """name -> position decided at the close of each bar, one coin"""
+    B={}; n=len(c); lag=lambda x,k:np.r_[np.full(k,np.nan),x[:-k]]
+    for k in(24,72,168,336,720): B[f'mom{k}']=np.nan_to_num(np.sign(c/lag(c,k)-1))
+    for a,b in((24,96),(48,192),(120,480)): B[f'ema{a}/{b}']=np.sign(ema(c,a)-ema(c,b))
+    for a,b in((48,24),(120,48),(240,120),(480,240)):
+        H,L,x,y=(lag(hh(h,a),1),-lag(hh(-l,a),1),lag(hh(h,b),1),-lag(hh(-l,b),1)); B[f'brk{a}/{b}']=state(np.where(c>H,1,np.where(c<L,-1,0)),c<y,c>x)
+    for a in(24,96):
+        m,d=rm(c,a),rs(c,a)
+        for k in(1.5,2,2.5): B[f'bb{a}/{k}']=state(np.where(c<m-k*d,1,np.where(c>m+k*d,-1,0)),c>=m,c<=m)
+    for a,k in((14,25),(14,30),(48,35),(48,40)): r=rsi(c,a); B[f'rsi{a}/{k}']=state(np.where(r<k,1,np.where(r>100-k,-1,0)),r>=50,r<=50)
+    t=np.nan_to_num(np.sign(c/lag(c,720)-1)); r=rsi(c,14)
+    for k in(30,40): e=np.where((r<k)&(t>0),1,np.where((r>100-k)&(t<0),-1,0)); B[f'dip{k}']=state(e,r>=60,r<=40)
+    B['hold']=np.ones(n); O={}
+    for k,v in B.items():
+        v=np.asarray(v,np.int8)
+        if k!='hold': O[k+' both']=v; O[k+' long']=np.maximum(v,0).astype(np.int8)
+        else: O['hold long']=v
+        O[k+' short']=(np.minimum(v,0) if k!='hold' else -v).astype(np.int8)
+    return O
+def states(c):
+    """state per day from closes before that day's 00:00; -1 while warming up"""
+    d=c[23::24]; D=len(c)//24; r=np.diff(np.log(d),prepend=np.nan); G=np.full(D,-1); v=np.full(D,np.nan)
+    for i in range(31,D):
+        w=r[i-30:i]; v[i]=w.std(); z=w.sum()/(v[i]*30**.5); hi=int(v[i]>np.nanmedian(v[31:i])) if i>60 else 0; G[i]=(0 if z>.5 else 2 if z<-.5 else 1)*2+hi if i>60 else -1
+    return G
+def mdd(x): e=np.cumprod(np.maximum(1+x,0)); return float((1-e/np.maximum.accumulate(np.r_[1,e])[1:]).max())
+def pnl(p,R,f): return p*R-np.abs(np.diff(p,axis=0,prepend=0*p[:1]))*COST-p*f
+def lev(x,cap=3.):
+    if mdd(cap*x)<=.2: return cap
+    a,b=0.,cap
+    for _ in range(30):
+        m=(a+b)/2; a,b=(m,b) if mdd(m*x)<=.2 else (a,m)
+    return a
+def run(seed,verbose=False):
+    o,h,l,c,f=world(seed); n=len(c); D=n//24; R=np.zeros((n,4)); R[:-1]=o[1:]/o[:-1]-1; U=[pool(h[:,q],l[:,q],c[:,q]) for q in range(4)]; N=list(U[0]); K=len(N)
+    pos=np.zeros((K,n,4),np.int8)
+    for i,k in enumerate(N):
+        for q in range(4): pos[i,1:,q]=U[q][k][:-1]
+    day=np.array([pnl(pos[i].astype(float),R,f).mean(1).reshape(D,24).sum(1) for i in range(K)]); G=states(c[:,0]); off=61; dn=lambda y,m:off+int((np.datetime64(f'{y}-{m:02d}-01')-np.datetime64('2022-01-01')).astype(int)); E=[dn(y,m) for y in(2024,2025,2026) for m in range(1,13)]+[D]
+    def select(i,m):
+        x=day[:,i]; s=x.mean(1)/np.maximum(x.std(1),1e-9); k=[]
+        for j in np.argsort(-s):
+            if s[j]<=0 or len(k)==m: break
+            if all(np.corrcoef(x[j],x[u])[0,1]<.7 for u in k): k.append(int(j))
+        return k
+    THUMB={0:'brk240/120 long',1:'mom168 long',2:'bb96/2 both',4:'mom336 short',5:'brk120/48 short'}; plans={}; picks=[]
+    for nm in('state1','state3','state10','all1','all3','all10','thumb'):
+        T=np.zeros((n,4)); LV=np.zeros(n)
+        for a,b in zip(E[:-1],E[1:]):
+            past=np.arange(off,a); past=past[G[past]>=0]; M={}
+            for g in range(6):
+                i=past[G[past]==g]
+                if nm=='thumb': M[g]=[N.index(THUMB[g])] if g in THUMB else []
+                elif nm[0]=='s': M[g]=select(i,int(nm[5:])) if len(i)>=60 else []
+                elif g==0: k=select(past,int(nm[3:])); M={q:k for q in range(6)}; break
+            x=np.array([day[M[G[i]],i].mean() if M[G[i]] else 0. for i in past]); L=lev(x)
+            if nm=='state3': picks.append({g:[N[j] for j in k] for g,k in M.items()})
+            for i in range(a,b):
+                k=M.get(G[i],[]); LV[i*24:i*24+24]=L
+                if k: T[i*24:i*24+24]=pos[k,i*24:i*24+24].mean(0)
+        plans[nm]=(T,LV)
+    A=E[0]*24; hold=np.zeros((n,4)); hold[A:]=1; btc=np.zeros((n,4)); btc[A:,0]=4; one=np.ones(n); out={}
+    def score(T,lv):
+        w=T*lv[:,None]; x=pnl(w,R,f).mean(1)[A:]; d=x.reshape(-1,24); d=np.prod(np.maximum(1+d,0),1)-1; e=np.prod(1+d); yr=len(d)/365; cut=[0,366,731,len(d)]
+        return dict(cagr=round(float(e**(1/yr)-1)*100,1),mdd=round(mdd(x)*100,1),sharpe=round(float(d.mean()/max(d.std(),1e-9)*365**.5),2),day=round(float(d.mean())*100,3),up=round(float((d>0).mean())*100,1),ge1=round(float((d>=.01).mean())*100,1),years=[round(float(np.prod(1+d[p:q])-1)*100,1) for p,q in zip(cut[:-1],cut[1:])],avglev=round(float(lv[A:].mean()),2),exposure=round(float(np.abs(w[A:]).mean()),2),maxexp=round(float(np.abs(w[A:]).mean(1).max()),2),turn_day=round(float(np.abs(np.diff(w[A:],axis=0)).mean(1).sum()/len(d)),2),flat=round(float((np.abs(w[A:]).sum(1)==0).mean())*100,1))
+    for nm,(T,LV) in plans.items(): out[nm]=score(T,LV); out[nm+' 1x']=score(T,one); out[nm+' 3x']=score(T,3*one)
+    for nm,T in(('hold4',hold),('btc',btc)): out[nm+' 1x']=score(T,one)
+    if verbose:
+        print('pool',K,'state days in test',np.bincount(G[E[0]:],minlength=6).tolist(),'before',np.bincount(G[off:E[0]][G[off:E[0]]>=0],minlength=6).tolist())
+        for k,v in out.items(): print(f'{k:11}',v)
+        print('first picks',picks[0]); print('last picks',picks[-1])
+    return out
+if __name__=='__main__':
+    for s in map(int,sys.argv[1:]): r=run(s,s==0); open(f'w{s}.json','w').write(json.dumps(r))

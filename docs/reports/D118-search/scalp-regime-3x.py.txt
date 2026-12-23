@@ -1,0 +1,25 @@
+import sys,numpy as np; from pick import load,day,mdd
+d=sys.argv[1]; P,T,W=load(d); o=np.load(f'{d}/BTCUSDT.npz')['o'][::288]; r=np.diff(np.log(o),prepend=np.log(o[0])); N=1815; G=np.full(N,-1)
+v=np.full(N,np.nan)
+for i in range(31,N): v[i]=r[i-29:i+1].std()        # o[i] is the open of day i, so only days before i are used
+for i in range(60,N): G[i]=2*(o[i]>o[i-30])+(v[i]>np.nanmedian(v[31:i]))
+E=[day(f'{y}-{m:02d}-01') for y in(2024,2025,2026) for m in range(1,13)]+[N]; X=[[],[]];t=[0,0];w=[0,0];fit=[[],[]];rest=0
+for a,b in zip(E[:-1],E[1:]):
+    B={}
+    for g in range(4):
+        i=np.flatnonzero(G[:a]==g)
+        if len(i)<90: continue
+        p=P[:,i]; n=T[:,i].sum(1); q=W[:,i].sum(1)/np.maximum(n,1); s=p.mean(1)/np.maximum(p.std(1),1e-9)*365**.5; s[(q<.7)|(n<.5*len(i))]=-99; k=[]
+        for c in np.argsort(-s)[:2000]:
+            if s[c]<=0: break
+            if all(np.corrcoef(p[c],p[j])[0,1]<.7 for j in k): k.append(int(c))
+            if len(k)==10: break
+        if k: B[g]=k; fit[0].append(p[k[0]].mean()); fit[1].append(p[k].mean())
+    for x in range(a,b):
+        k=B.get(G[x]); rest+=k is None
+        for z,m in((0,1),(1,10)):
+            X[z].append(P[k[:m],x].mean() if k else 0.)
+            if k: t[z]+=T[k[:m],x].sum(); w[z]+=W[k[:m],x].sum()
+for z,nm in((0,'1 per state'),(1,'10 per state')):
+    x=np.array(X[z]); f=lambda L:(np.prod(np.maximum(1+L*x,0))-1)*100
+    print(f'[{d}] {nm:13} fitted day1x {np.mean(fit[z])*100:.3f}% actual day1x {x.mean()*100:7.3f}% win {100*w[z]/max(t[z],1):5.1f}% total1x {f(1):7.1f}% mdd1x {mdd(x)*100:5.1f}% total3x {f(3):7.1f}% mdd3x {mdd(3*x)*100:5.1f}% win days {100*(x>0).mean():.1f}% rest days {rest}/{len(x)} state days {np.bincount(G[E[0]:]).tolist()}',flush=True)

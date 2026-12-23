@@ -1,0 +1,9 @@
+import numpy as np
+z=np.load('../d115/to2026.npz'); s0=int(z['s0']); sy=list(z['syms']); S=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; j=[sy.index(s) for s in S]
+n=int((np.datetime64('2026-12-22')-np.datetime64(s0,'ms'))/np.timedelta64(1,'h')); D={k:z[k][:n+1,j] for k in 'ohlc'}; F=z['F']; print('F sample',F[:3])
+fund=np.zeros((n+1,4))
+# F columns: time, symbol index, rate
+a=F[np.isin(F[:,1],j)][:,[1,0,2]]; h=np.rint((a[:,1]-s0)/3600000).astype(int)
+for q,s in enumerate(j): m=(a[:,0]==s)&(h>=0)&(h<=n); np.add.at(fund[:,q],h[m],a[m,2])
+for q in range(4): print(S[q],'missing bars',int(np.isnan(D['c'][:n,q]).sum()),'funding events',int((fund[:,q]!=0).sum()),'mean per 8h %.5f%%'%(fund[:n,q].sum()/(n/8)*100),'last open',D['o'][n,q])
+np.savez('four.npz',fund=fund,n=n,s0=s0,**D)

@@ -1,0 +1,11 @@
+import numpy as np,reg
+# 1) cutting the future must not change earlier positions or states
+o,h,l,c,f=reg.world(0); m=24*900; bad=0; a=reg.pool(h[:,1],l[:,1],c[:,1]); b=reg.pool(h[:m,1],l[:m,1],c[:m,1])
+for k in a: bad+=int((a[k][:m]!=b[k]).sum()>0)
+print('strategies changed by cutting the future',bad,'of',len(a),'| states changed',int((reg.states(c[:,0])[:900]!=reg.states(c[:m,0])).sum()))
+# 2) ledger check of the pnl formula with an explicit loop
+g=np.random.default_rng(1); p=g.choice([-1.,0,.5,1],(500,4)); R=np.zeros((500,4)); R=o[1001:1501]/o[1000:1500]-1; F=f[1000:1500]; x=reg.pnl(p,R,F); y=np.zeros((500,4)); prev=np.zeros(4)
+for t in range(500):
+    for q in range(4): y[t,q]=p[t,q]*(o[1001+t,q]-o[1000+t,q])/o[1000+t,q]-abs(p[t,q]-prev[q])*.00075-p[t,q]*F[t,q]; prev[q]=p[t,q]
+print('largest pnl difference',np.abs(x-y).max())
+z=np.load('four.npz'); print('funding hours',np.unique(np.flatnonzero(z['fund'][:,0])%24)[:10])
