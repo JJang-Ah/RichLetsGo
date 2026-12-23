@@ -1,0 +1,28 @@
+import sys,io,contextlib,numpy as np
+src=open('follow.py',encoding='utf8').read().replace("EX.append(Xg)","HI.append(a['h'][:,1:]/a['o'][:,1:]-1);LO.append(a['l'][:,1:]/a['o'][:,1:]-1);EX.append(Xg)").replace("EX=[]","EX=[];HI=[];LO=[]"); sys.argv=['x','e']; q=io.StringIO()
+with contextlib.redirect_stdout(q): exec(src)
+A=lambda T,a,b:T[a*24:b*24]
+def book2(S,D,z3):
+    k=K[K>=E[0]]; m=S.shape[1]; z=np.where(S>=97,z3[2],np.where(S>=90,z3[1],np.where(S>=80,z3[0],0))).astype(float); cap=max(z3); W=z[k]*D[k]; W/=np.maximum(np.abs(W).sum(1)/cap,1)[:,None]; M=sum(np.r_[np.zeros((j,m)),W[:len(W)-j]] for j in range(6))/6; T=np.zeros((n,m))
+    for j in range(4): i=k+1+j; u=i<n; T[i[u]]=M[u]
+    return T
+def go(nm,T,R,f,hi,lo,cost,a,b):
+    reg.COST=cost; x=pnl(T,R,f).sum(1)[a*24:b*24]; w=T[a*24:b*24]; bad=(np.where(w>0,w*lo[a*24:b*24],w*hi[a*24:b*24])).sum(1); gross=np.abs(w).sum(1); eq=1.;pk=1.;dd=0.;liq=None; out=[]
+    for t in range(len(x)):
+        low=eq*(1+bad[t])
+        if liq is None and gross[t]>0 and 1+bad[t]<=.02*gross[t]: liq=t; eq=0.
+        dd=max(dd,1-max(min(low,eq),0)/pk)
+        if liq is not None: dd=1.; out+= [0.]*(len(x)-t); break
+        eq*=1+x[t]; pk=max(pk,eq); dd=max(dd,1-eq/pk); out.append(eq)
+    out=np.array(out); d=np.r_[out[23::24]]; d=d/np.r_[1,d[:-1]]-1 if liq is None else np.array([-1.]); z=d.copy(); z[np.argsort(-z)[:10]]=0; yr=len(x)/24/365
+    print(f'{nm:30} cagr {(max(eq,0)**(1/yr)-1)*100:7.1f}% total {(eq-1)*100:8.1f}% worst-point mdd {dd*100:5.1f}% day {d.mean()*100:6.3f}% ge1 {(d>=.01).mean()*100:4.1f}% worst day {d.min()*100:6.1f}% best {d.max()*100:5.1f}% in market {(gross>0).mean()*100:4.1f}% max exposure {gross.max():.2f}x w/o best 10 days total {(np.prod(1+z)-1)*100:7.1f}% '+(f'LIQUIDATED day {liq//24}' if liq is not None else ''),flush=True)
+h4,l4=h/o-1,l/o-1; H2,L2=np.concatenate(HI,1),np.concatenate(LO,1); N_=n//24
+for nm,z in(('ga 1/2/3',(1,2,3)),('na 1/2/5',(1,2,5)),('da 0/0/3',(0,0,3)),('ra 0/0/5',(0,0,5))):
+    T=book2(S,D,z)
+    go(nm+' 4 coins 2024-26',T,R,f,h4,l4,.00075,dn(2024,1),N_)
+    for y in(2024,2025): go(nm+f' 4 coins {y}',T,R,f,h4,l4,.00075,dn(y,1),dn(y+1,1))
+    go(nm+' 4 coins 2026',T,R,f,h4,l4,.00075,dn(2026,1),N_); go(nm+' 4 coins 2023',T,R,f,h4,l4,.00075,dn(2023,1),dn(2024,1))
+    go(nm+' 30 coins 2024-26',book2(S2,D2,z),R2,F2,H2,L2,.0015,dn(2024,1),N_)
+T1=book(K,E,S,D); a=dn(2024,1)*24; reg.COST=.00075; x=pnl(T1,R,f).sum(1)[a:]; T5=book2(S,D,(0,0,1)); y=pnl(T5,R,f).sum(1)[a:]
+for nm,v in(('score book',x),('97+ only',y)): print(nm,'growth per year by multiple',{L:round((float(np.exp(np.log(np.maximum(1+L*v,1e-9)).sum()/(len(v)/8760)))-1)*100,1) for L in(1,2,3,5,7,10)})
+k=K[(K>=dn(2024,1)*24-1)&(K+25<n)]; Y=o[k+25]/o[k+1]-1; m=(S[k]>=97); g=(D[k]*Y)[m]; print('97+ calls',m.sum(),'mean',g.mean()*100,'worst 24h',np.sort(g)[:5]*100,'share worse than -5%',(g<-.05).mean()*100)

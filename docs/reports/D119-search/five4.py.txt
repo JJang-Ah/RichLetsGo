@@ -1,0 +1,26 @@
+import sys,io,contextlib,numpy as np
+src=open('follow.py',encoding='utf8').read().replace("EX.append(Xg)","HI.append(a['h'][:,1:]/a['o'][:,1:]-1);LO.append(a['l'][:,1:]/a['o'][:,1:]-1);EX.append(Xg)").replace("EX=[]","EX=[];HI=[];LO=[]"); sys.argv=['x','e']; q=io.StringIO()
+with contextlib.redirect_stdout(q): exec(src)
+A=lambda T,a,b:T[a*24:b*24]
+def book2(S,D,z3):
+    k=K[K>=E[0]]; m=S.shape[1]; z=np.where(S>=97,z3[2],np.where(S>=90,z3[1],np.where(S>=80,z3[0],0))).astype(float); cap=max(z3); W=z[k]*D[k]; W/=np.maximum(np.abs(W).sum(1)/cap,1)[:,None]; M=sum(np.r_[np.zeros((j,m)),W[:len(W)-j]] for j in range(6))/6; T=np.zeros((n,m))
+    for j in range(4): i=k+1+j; u=i<n; T[i[u]]=M[u]
+    return T
+def go(nm,T,R,f,hi,lo,cost,a,b):
+    reg.COST=cost; x=pnl(T,R,f).sum(1)[a*24:b*24]; w=T[a*24:b*24]; bad=(np.where(w>0,w*lo[a*24:b*24],w*hi[a*24:b*24])).sum(1); gross=np.abs(w).sum(1); eq=1.;pk=1.;dd=0.;liq=None; out=[]
+    for t in range(len(x)):
+        low=eq*(1+bad[t])
+        if liq is None and gross[t]>0 and 1+bad[t]<=.02*gross[t]: liq=t; eq=0.
+        dd=max(dd,1-max(min(low,eq),0)/pk)
+        if liq is not None: dd=1.; out+= [0.]*(len(x)-t); break
+        eq*=1+x[t]; pk=max(pk,eq); dd=max(dd,1-eq/pk); out.append(eq)
+    out=np.array(out); d=np.r_[out[23::24]]; d=d/np.r_[1,d[:-1]]-1 if liq is None else np.array([-1.]); z=d.copy(); z[np.argsort(-z)[:10]]=0; yr=len(x)/24/365
+    print(f'{nm:30} cagr {(max(eq,0)**(1/yr)-1)*100:7.1f}% total {(eq-1)*100:8.1f}% worst-point mdd {dd*100:5.1f}% day {d.mean()*100:6.3f}% ge1 {(d>=.01).mean()*100:4.1f}% worst day {d.min()*100:6.1f}% best {d.max()*100:5.1f}% in market {(gross>0).mean()*100:4.1f}% max exposure {gross.max():.2f}x w/o best 10 days total {(np.prod(1+z)-1)*100:7.1f}% '+(f'LIQUIDATED day {liq//24}' if liq is not None else ''),flush=True)
+h4,l4=h/o-1,l/o-1; H2,L2=np.concatenate(HI,1),np.concatenate(LO,1); N_=n//24
+for nm,z in(('ga',(1,2,3)),('na',(1,2,5)),('da',(0,0,3)),('ra',(0,0,5))):
+    T=book2(S,D,z)
+    go(nm+' 4 coins 2023-26',T,R,f,h4,l4,.00075,dn(2023,1),N_)
+T=book2(S,D,(0,0,1)); reg.COST=.00075; x=pnl(T,R,f).sum(1); on=np.abs(T).sum(1)>0
+for nm,a in(('2024-26',dn(2024,1)*24),('2023-26',dn(2023,1)*24)):
+    i=np.flatnonzero(on[a:])+a; g=np.split(i,np.flatnonzero(np.diff(i)>24)+1); r=np.array([x[q[0]:q[-1]+2].sum() for q in g])*100; s=np.sort(r)[::-1]; print(nm,'episodes',len(r),'won',int((r>0).sum()),'sum %.1f%%'%r.sum(),'top 3',s[:3].round(1),'worst 3',s[-3:].round(1),'median %.2f%%'%np.median(r)); print('   biggest:',[str(np.datetime64('2021-11-01')+np.timedelta64(int(g[j][0]//24),'D')) for j in np.argsort(-r)[:3]])
+print('liquidation dates 30 coins',np.datetime64('2024-01-01')+648,np.datetime64('2024-01-01')+279)
