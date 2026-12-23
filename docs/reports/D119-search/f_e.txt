@@ -1,0 +1,9 @@
+30 coins LTC ADA BNB NEAR SHIB1000 ETC DYDX RUNE AAVE CRV GRT XLM CHZ UNI FLOW TRX 1INCH YFI ANKR IOTA LRC C98 ILV XTZ CVC COTI DASH ZEC RSR ALICE
+30 coins score 0-50: n 103574 days 1070 hit 49.7% gross 0.036% day-mean t 2.46 by year [0.089, -0.049, 0.075]
+30 coins score 50-80: n 56935 days 1085 hit 48.4% gross 0.068% day-mean t 0.79 by year [0.32, -0.194, 0.079]
+30 coins score 80-90: n 19103 days 1050 hit 49.4% gross 0.211% day-mean t 0.87 by year [0.513, -0.212, 0.332]
+30 coins score 90-97: n 11373 days 855 hit 49.0% gross 0.213% day-mean t 0.44 by year [0.478, -0.163, 0.323]
+30 coins score 97-100: n 4315 days 456 hit 45.2% gross 0.211% day-mean t -0.53 by year [0.734, -0.267, 0.132]
+30 coins score 90-100: n 15688 days 877 hit 48.0% gross 0.212% day-mean t -0.14 by year [0.553, -0.186, 0.267]
+30 coins, cost 0.15%       1x cagr    2.0% mdd  86.2% sharpe  0.38
+30 coins, cost 0.075%      1x cagr   30.0% mdd  79.1% sharpe  0.71

@@ -1,0 +1,19 @@
+score          {'cagr': 6.0, 'mdd': 14.6, 'sharpe': 0.71, 'day': 0.017, 'up': 46.5, 'ge1': 2.6, 'years': [9.9, 1.1, 7.1], 'avglev': 0.38, 'exposure': 0.08, 'maxexp': 0.43, 'idle': 46.0}
+score 1x       {'cagr': 15.7, 'mdd': 35.9, 'sharpe': 0.73, 'day': 0.048, 'up': 46.5, 'ge1': 8.3, 'years': [29.6, 0.7, 18.3], 'avglev': 1.0, 'exposure': 0.21, 'maxexp': 1.0, 'idle': 46.0}
+score 3x       {'cagr': 27.9, 'mdd': 77.3, 'sharpe': 0.68, 'day': 0.136, 'up': 45.8, 'ge1': 15.1, 'years': [83.2, -18.1, 38.5], 'avglev': 3.0, 'exposure': 0.62, 'maxexp': 3.0, 'idle': 46.0}
+equal size     {'cagr': 5.7, 'mdd': 15.2, 'sharpe': 0.65, 'day': 0.016, 'up': 47.0, 'ge1': 3.1, 'years': [6.6, 1.7, 8.9], 'avglev': 0.36, 'exposure': 0.09, 'maxexp': 0.44, 'idle': 46.0}
+equal size 1x  {'cagr': 15.5, 'mdd': 38.6, 'sharpe': 0.68, 'day': 0.049, 'up': 47.0, 'ge1': 8.8, 'years': [21.0, 1.9, 24.7], 'avglev': 1.0, 'exposure': 0.24, 'maxexp': 1.0, 'idle': 46.0}
+equal size 3x  {'cagr': 22.9, 'mdd': 80.8, 'sharpe': 0.64, 'day': 0.138, 'up': 46.4, 'ge1': 16.9, 'years': [46.1, -19.2, 56.6], 'avglev': 3.0, 'exposure': 0.72, 'maxexp': 3.0, 'idle': 46.0}
+vote           {'cagr': -2.7, 'mdd': 30.1, 'sharpe': -0.1, 'day': -0.004, 'up': 51.0, 'ge1': 4.9, 'years': [-1.6, -7.9, 1.7], 'avglev': 0.57, 'exposure': 0.15, 'maxexp': 0.76, 'idle': 33.8}
+vote 1x        {'cagr': -4.2, 'mdd': 41.9, 'sharpe': -0.04, 'day': -0.003, 'up': 50.8, 'ge1': 10.8, 'years': [-2.9, -11.8, 2.9], 'avglev': 1.0, 'exposure': 0.26, 'maxexp': 1.0, 'idle': 33.8}
+vote 3x        {'cagr': -28.0, 'mdd': 87.4, 'sharpe': -0.04, 'day': -0.007, 'up': 50.3, 'ge1': 22.2, 'years': [-25.6, -47.7, -3.3], 'avglev': 3.0, 'exposure': 0.78, 'maxexp': 3.0, 'idle': 33.8}
+   {'who': 'model', 'score': '0-50', 'n': 14144, 'days': 1010, 'hit': 51.0, 'gross': 0.094, 't': 2.05}
+   {'who': 'model', 'score': '50-80', 'n': 7901, 'days': 1022, 'hit': 48.8, 'gross': -0.028, 't': 0.45}
+   {'who': 'model', 'score': '80-90', 'n': 2336, 'days': 554, 'hit': 51.5, 'gross': 0.098, 't': -1.02}
+   {'who': 'model', 'score': '90-97', 'n': 1213, 'days': 262, 'hit': 52.3, 'gross': 0.612, 't': 0.05}
+   {'who': 'model', 'score': '97-100', 'n': 446, 'days': 60, 'hit': 56.3, 'gross': 1.168, 't': 2.01}
+   {'who': 'vote', 'score': '0-50', 'n': 13974, 'days': 1070, 'hit': 49.7, 'gross': 0.062, 't': -0.37}
+   {'who': 'vote', 'score': '50-80', 'n': 7108, 'days': 1027, 'hit': 49.5, 'gross': 0.019, 't': 1.15}
+   {'who': 'vote', 'score': '80-90', 'n': 1444, 'days': 588, 'hit': 53.9, 'gross': 0.28, 't': 2.09}
+   {'who': 'vote', 'score': '90-97', 'n': 1719, 'days': 553, 'hit': 50.9, 'gross': 0.011, 't': 1.4}
+   {'who': 'vote', 'score': '97-100', 'n': 573, 'days': 230, 'hit': 49.6, 'gross': 0.217, 't': 1.12}

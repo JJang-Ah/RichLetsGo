@@ -1,0 +1,47 @@
+"""Follow-up checks. argv: part"""
+import sys,json,numpy as np,reg; from reg import world,pnl,mdd,states; from conv import feats,stumps,spred
+np.seterr(all='ignore'); part=sys.argv[1]; off=61; dn=lambda y,m:off+int((np.datetime64(f'{y}-{m:02d}-01')-np.datetime64('2022-01-01')).astype(int))
+o,h,l,c,f=world(0); n=len(c); X,sd,vote,_=feats(o,h,l,c,f); R=np.zeros((n,4)); R[:-1]=o[1:]/o[:-1]-1
+def fit(H=24,ph=0,months=3,extra=()):
+    K=np.arange(24*61-1+ph,n-1,4); Y=np.full((n,4),np.nan); Y[:n-1-H]=o[1+H:]/o[1:n-H]-1; E=[dn(y,m)*24-1 for y in(2023,2024,2025,2026) for m in range(1,13,months)]; E=[e for e in E if e<n]+[n]; S=np.zeros((n,4));D=np.zeros((n,4)); ES=[(np.zeros((n,4)),np.zeros((n,4))) for _ in extra]
+    for a,b in zip(E[:-1],E[1:]):
+        tr=K[K+1+H<=a]; te=K[(K>=a)&(K<b)]; A=np.concatenate([X[q][tr] for q in range(4)]); y=np.concatenate([np.clip(Y[tr,q]/(sd[tr,q]*(H/24)**.5),-4,4) for q in range(4)]); mu,s=A.mean(0),A.std(0)+1e-6; Z=(A-mu)/s; w=np.linalg.solve(Z.T@Z+.05*len(Z)*np.eye(Z.shape[1]),Z.T@(y-y.mean())); T=stumps(A,y); p1=Z@w+y.mean(); p2=spred(T,A); s1,s2=p1.std()+1e-9,p2.std()+1e-9; ref=np.sort(np.abs(p1/s1+p2/s2))
+        for XX,(s_,d_) in [(X,(S,D))]+list(zip(extra,ES)):
+            for q in range(4): B=XX[q][te]; p=((B-mu)/s@w+y.mean())/s1+spred(T,B)/s2; d_[te,q]=np.sign(p); s_[te,q]=np.searchsorted(ref,np.abs(p))/len(ref)*100
+    return K,E,S,D,ES
+def book(K,E,S,D,H=24,th=(80,90,97)):
+    k=K[K>=E[0]]; m=S.shape[1]; z=np.where(S>=th[2],3,np.where(S>=th[1],2,np.where(S>=th[0],1,0)))/3.; W=z[k]*D[k]; W/=np.maximum(np.abs(W).sum(1),1)[:,None]; q=H//4; M=sum(np.r_[np.zeros((j,m)),W[:len(W)-j]] for j in range(q))/q; T=np.zeros((n,m))
+    for j in range(4): i=k+1+j; u=i<n; T[i[u]]=M[u]
+    return T
+def rep(nm,T,R=R,f=f,a=dn(2024,1),b=None,drop=0):
+    x=pnl(T,R,f).sum(1)[a*24:(b*24 if b else n)]; d=np.prod(1+x.reshape(-1,24),1)-1
+    if drop: d=d.copy(); d[np.argsort(-d)[:drop]]=0
+    print(f'{nm:26} 1x cagr {(np.prod(1+d)**(365/len(d))-1)*100:6.1f}% mdd {mdd(d if drop else x)*100:5.1f}% sharpe {d.mean()/max(d.std(),1e-9)*365**.5:5.2f}',flush=True)
+if part=='a':
+    K,E,S,D,_=fit(); T=book(K,E,S,D); rep('base',T); reg.COST=.0015; rep('cost x2',T); reg.COST=.00075; rep('without best 10 days',T,drop=10); rep('long only',np.maximum(T,0)); rep('short only',np.minimum(T,0)); rep('year 2023',T,a=dn(2023,1),b=dn(2024,1))
+    for q,s in enumerate(('BTC','ETH','SOL','XRP')): t=T.copy(); t[:,q]=0; rep('without '+s,t)
+    for th in((70,85,95),(85,93,98)): rep(f'thresholds {th}',book(K,E,S,D,th=th))
+if part=='b':
+    for ph in(1,2,3): K,E,S,D,_=fit(ph=ph); rep(f'decision +{ph}h',book(K,E,S,D))
+if part=='c':
+    for H in(12,48): K,E,S,D,_=fit(H=H); rep(f'hold {H}h',book(K,E,S,D,H=H))
+if part=='d': K,E,S,D,_=fit(months=1); rep('refit monthly',book(K,E,S,D))
+if part=='e':
+    z=np.load('../d115/to2026.npz'); sy=[str(s) for s in z['syms']]; t0=61*24; v=z['v'][:n]; C=z['c'][:n]; ok=[j for j,s in enumerate(sy) if s not in('BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT') and not np.isnan(C[t0,j]) and np.isfinite(C[n-1,j]) and np.isnan(C[t0:,j]).mean()<.001]; y3=slice(dn(2023,1)*24,dn(2024,1)*24)
+    ok=sorted(ok,key=lambda j:-np.nansum(v[y3,j]))[:30]; print(len(ok),'coins',' '.join(sy[j][:-4] for j in ok)); F=z['F']; O={k:z[k][:n+1] for k in 'ohlc'}; s0=int(z['s0']); EX=[];RR=[];FF=[];YY=[]
+    for g in range(10):
+        j=[sy.index('BTCUSDT')]+ok[g*3:g*3+3]; a={k:O[k][:n][:,j].copy() for k in 'ohlc'}
+        for k in a:
+            for q in range(4):
+                b=np.isnan(a[k][:,q]); i=np.where(b,0,np.arange(n)); np.maximum.accumulate(i,out=i); first=int(np.flatnonzero(~b)[0]); a[k][:,q]=a[k][i,q]; a[k][:first,q]=a['o'][first,q] if k=='o' else np.nan
+            
+        for q in range(4):
+            first=int(np.flatnonzero(~np.isnan(a['c'][:,q]))[0]); base=O['o'][first,j[q]]
+            for k in a: a[k][:first,q]=base
+        fu=np.zeros((n+1,4)); 
+        for q,s in enumerate(j): r=F[F[:,1]==s]; hh_=np.rint((r[:,0]-s0)/3600000).astype(int); m=(hh_>=0)&(hh_<=n); np.add.at(fu[:,q],hh_[m],r[m,2])
+        fg=fu[1:n+1]; Xg,_,_,_=feats(a['o'],a['h'],a['l'],a['c'],fg); r=np.zeros((n,4)); r[:-1]=a['o'][1:]/a['o'][:-1]-1; y=np.full((n,4),np.nan); y[:n-25]=a['o'][25:]/a['o'][1:n-24]-1; EX.append(Xg);RR.append(r[:,1:]);FF.append(fg[:,1:]);YY.append(y[:,1:])
+    K,E,S,D,ES=fit(extra=EX); S2=np.concatenate([e[0][:,1:] for e in ES],1); D2=np.concatenate([e[1][:,1:] for e in ES],1); R2=np.concatenate(RR,1);F2=np.concatenate(FF,1);Y2=np.concatenate(YY,1); k=K[(K>=dn(2024,1)*24-1)&(K+25<n)]
+    for a,b in((0,50),(50,80),(80,90),(90,97),(97,101),(90,101)):
+        m=(S2[k]>=a)&(S2[k]<b)&(D2[k]!=0); g=(D2[k]*Y2[k])[m]; dd=np.repeat(k//24,30).reshape(-1,30)[m]; u=np.unique(dd); zz=np.array([g[dd==i].mean() for i in u]); yr=[round(float(g[(dd>=p)&(dd<q)].mean()*100),3) for p,q in((dn(2024,1),dn(2025,1)),(dn(2025,1),dn(2026,1)),(dn(2026,1),9999))]; print(f'30 coins score {a}-{min(b,100)}: n {m.sum()} days {len(u)} hit {(g>0).mean()*100:.1f}% gross {g.mean()*100:.3f}% day-mean t {zz.mean()/zz.std()*len(zz)**.5:.2f} by year {yr}')
+    T=book(K,E,S2,D2); reg.COST=.0015; rep('30 coins, cost 0.15%',T,R2,F2); reg.COST=.00075; rep('30 coins, cost 0.075%',T,R2,F2)
