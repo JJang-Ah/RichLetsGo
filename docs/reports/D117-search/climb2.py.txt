@@ -1,0 +1,35 @@
+"""Heavy fitting: per-coin hill climbing incl. hour and weekday masks. argv: dir coin window(full|dev)"""
+import sys,time,json,zlib,numpy as np; import fitfast as f
+d,s,win=sys.argv[1:4]; f.DIR=d; F=f.load(s); nd=1816; a,b=dict(full=(0,1815),dev=(0,1096),late=(1096,1815))[win]; g=np.random.default_rng(zlib.crc32(f'{d}{s}{win}'.encode()))
+OPT=dict(tr=['none','with200h','against200h','with1d','against1d'],vo=['all','low','high'],di=['both','long','short'],tp=f.TP,sl=f.SL,H=[24,96,288]); K=dict(rsi2=(2,5,10,20),rsi14=(20,25,30,35),bb=(1.5,2,2.5,3),vwap=(.5,.75,1,1.5),spk=(2,3,4,6),spkmom=(2,3,4,6)); pick=lambda x:x[int(g.integers(len(x)))]
+def entry():
+    s_=pick(['rsi2','rsi14','bb','vwap','don20','don55','ema','spk','spkmom']); return dict(s=s_,tf=pick([5,15,60]) if s_!='vwap' else 5,k=pick(K.get(s_,(0,))))
+def ev(c):
+    t=(c['s'],c['tf'],c['k'],c['tr'],'all',c['vo'],c['di'],c['tp'],c['sl'],c['H']); i,e=f.sparse(F,t); m=c['hr'][(i%288)//12]&c['wd'][(i//288)%7]; i,x,r=f.trades(F,(i[m],e[m]),t)
+    if not len(i): return -99,None
+    day=np.minimum(x//288,nd-1); u=(day>=a)&(day<b); n=int(u.sum()); w=float((r[u]>0).mean()) if n else 0; p=np.bincount(day,r,nd); q=p[a:b]; sr=float(q.mean()/max(q.std(),1e-9)*365**.5); pen=max(0,.7-w)*60+max(0,.25*(b-a)-n)/(b-a)*60
+    return sr-pen,(p,day,r,w,n,sr)
+def mut(c):
+    c=dict(c,hr=c['hr'].copy(),wd=c['wd'].copy())
+    for _ in range(int(g.integers(1,4))):
+        z=g.random()
+        if z<.45: j=int(g.integers(24)); c['hr'][j]^=True
+        elif z<.6: j=int(g.integers(7)); c['wd'][j]^=True
+        elif z<.7: c.update(entry())
+        elif z<.75: c['k']=pick(K.get(c['s'],(0,)))
+        else: o=pick(list(OPT)); c[o]=pick(OPT[o])
+    return c
+t0=time.time(); n=0; best=(-99,None,None); LIM=60
+while time.time()-t0<LIM:
+    cur=(-1e9,None,None)
+    for _ in range(80):
+        c=dict(entry(),**{k:pick(v) for k,v in OPT.items()},hr=np.ones(24,bool),wd=np.ones(7,bool)); v,o=ev(c); n+=1
+        if v>cur[0]: cur=(v,c,o)
+    stale=0
+    while stale<500 and time.time()-t0<LIM:
+        c=mut(cur[1]); v,o=ev(c); n+=1
+        if v>cur[0]: cur=(v,c,o); stale=0
+        else: stale+=1
+    if cur[0]>best[0]: best=cur
+v,c,(p,day,r,w,m,sr)=best; T=np.bincount(day,minlength=nd); W=np.bincount(day[r>0],minlength=nd); np.savez(f'climb_{d}_{win}_{s}.npz',p=p,T=T,W=W)
+c=dict(c,hr=np.flatnonzero(c['hr']).tolist(),wd=np.flatnonzero(c['wd']).tolist()); print(json.dumps(dict(dir=d,win=win,coin=s,tried=n,sharpe=round(sr,2),winrate=round(w*100,1),trades=m,cfg=c),default=str),flush=True)

@@ -1,0 +1,20 @@
+heavy fit 2022-24, used in 2025-26
+  original                    1x day  -0.038% total    -24.0% mdd  25.0% win 90.7% trades 741
+  original                   10x day  -0.377% total    -95.5% mdd  96.1% win 90.7% trades 741
+  flipped                     1x day  -0.026% total    -17.4% mdd  19.1% win 9.2% trades 741
+  flipped                    10x day  -0.261% total    -89.2% mdd  90.6% win 9.2% trades 741
+  per trade: original before cost -0.046% after -0.146% | flipped before cost 0.046% after -0.101%
+  original, no costs          1x day  -0.012% total     -8.5% mdd  11.1%
+  original, no costs         10x day  -0.119% total    -70.8% mdd  77.6%
+heavy fit: flipped in 2022-24
+  flipped                     1x day  -0.110% total    -69.9% mdd  69.9%
+  flipped                    10x day  -1.095% total   -100.0% mdd 100.0%
+refit every quarter 2024-2026
+  12m bundle original         1x day  -0.027% total    -25.4% mdd  28.0%
+  12m bundle original        10x day  -0.267% total    -96.7% mdd  97.6%
+  12m bundle flipped          1x day  -0.029% total    -27.6% mdd  28.1%
+  12m bundle flipped         10x day  -0.295% total    -97.0% mdd  97.2%
+  24m bundle original         1x day  -0.015% total    -15.1% mdd  18.0%
+  24m bundle original        10x day  -0.150% total    -83.7% mdd  88.3%
+  24m bundle flipped          1x day  -0.037% total    -33.3% mdd  33.3%
+  24m bundle flipped         10x day  -0.371% total    -98.5% mdd  98.5%
