@@ -324,12 +324,13 @@ def bybit(path: str) -> list[Any]:
 def check_settlements(coin: str, times: list[int], start: int, stop: int) -> None:
     """Stop unless the funding settlements in (start, stop] look complete. Both are 00:00 UTC.
 
-    Every schedule Bybit uses (1, 2, 4 or 8 hours) settles at 00, 08 and 16 UTC. A gap longer
-    than both of its neighbours is a hole in a faster schedule. A hole right where the schedule
-    changes cannot be told from the change itself.
+    Every schedule Bybit uses (1, 2, 4 or 8 hours) settles at 00, 08 and 16 UTC. Missing
+    settlements look like a slower schedule, so a run of equal gaps that is slower than the run
+    before or after it must last a day. A real slowdown in the last day stops the record until
+    that day has passed. Not found, because a real schedule looks the same: settlements missing
+    at a perfectly even pace for a whole day, or missing so that a change only seems later.
     """
-    step = 8 * HOUR_MS
-    problem = ""
+    step, problem = 8 * HOUR_MS, ""
     if any(t % HOUR_MS or not start < t <= stop for t in times):
         problem = "a settlement at an unexpected time"
     elif len(set(times)) != len(times):
@@ -337,9 +338,17 @@ def check_settlements(coin: str, times: list[int], start: int, stop: int) -> Non
     elif not set(range(start + step, stop + 1, step)) <= set(times):
         problem = "a missing 00/08/16 UTC settlement"
     else:
-        gaps = np.diff([start, *sorted(times)])
-        if ((gaps[1:-1] > gaps[:-2]) & (gaps[1:-1] > gaps[2:])).any():
-            problem = "a hole between settlements"
+        # the frozen history ends on an 8-hour schedule, so that much is known before `start`
+        points = [*range(start - 24 * HOUR_MS, start, step), start, *sorted(times)]
+        gaps = np.diff(points)
+        edges = [0, *(np.flatnonzero(np.diff(gaps)) + 1).tolist(), len(gaps)]
+        pace = [int(gaps[i]) for i in edges[:-1]]
+        for i, gap in enumerate(pace):
+            begin, end = points[edges[i]], points[edges[i + 1]]
+            beside = pace[max(i - 1, 0) : i] + pace[i + 1 : i + 2]
+            if end - begin < 24 * HOUR_MS and any(gap > other for other in beside):
+                problem = f"a possible hole after {np.datetime64(begin, 'ms')} UTC"
+                break
     if problem:
         raise SystemExit(f"Bybit funding for {coin} has {problem}; nothing recorded")
 

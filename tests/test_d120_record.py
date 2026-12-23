@@ -122,8 +122,22 @@ EIGHT = list(range(8, 97, 8))
 HOURLY = list(range(1, 97))
 
 
+def without(hours: list[int], *missing: int) -> list[int]:
+    assert set(missing) <= set(hours)
+    return [t for t in hours if t not in missing]
+
+
 @pytest.mark.parametrize(
-    "hours", [EIGHT, HOURLY, [*range(8, 41, 8), *range(41, 57), *range(64, 97, 8)]]
+    "hours",
+    [
+        EIGHT,
+        HOURLY,
+        [8, *range(9, 97)],  # 8 -> 1 hour, eight hours after the start
+        [*range(8, 41, 8), *range(41, 57), *range(64, 97, 8)],  # 8 -> 1 -> 8
+        [*range(8, 25, 8), *range(26, 57, 2), *range(64, 97, 8)],  # 8 -> 2 -> 8, as SOL in 2022
+        [*range(4, 45, 4), *range(45, 97)],  # 4 -> 1 between two 8-hour marks
+        [*range(1, 25), *range(26, 49, 2), *range(49, 97)],  # 1 -> 2 for a whole day -> 1
+    ],
 )
 def test_complete_funding_is_accepted(hours: list[int]) -> None:
     rec.check_settlements("X", [t * rec.HOUR_MS for t in hours], 0, 96 * rec.HOUR_MS)
@@ -138,7 +152,17 @@ def test_complete_funding_is_accepted(hours: list[int]) -> None:
         (EIGHT + EIGHT[:1], "repeated"),
         ([*EIGHT, 9.5], "unexpected time"),
         ([*EIGHT, 97], "unexpected time"),
-        (HOURLY[:10] + HOURLY[11:], "hole"),
+        (without(HOURLY, 10), "hole"),
+        (without(HOURLY, 10, 12), "hole"),
+        (without(HOURLY, 10, 12, 14), "hole"),
+        (without(HOURLY, 10, 11, 13, 14), "hole"),
+        (without(HOURLY, *range(9, 30, 2)), "hole"),  # every other one for 22 hours
+        (without(HOURLY, 1), "hole"),
+        (without(HOURLY, 95), "hole"),
+        (without(HOURLY, 93, 95), "hole"),
+        (without(list(range(2, 97, 2)), 10, 14), "hole"),
+        ([*range(8, 41, 8), *range(42, 57), *range(64, 97, 8)], "hole"),  # first of a faster pace
+        ([*range(1, 89), 96], "hole"),  # a slowdown not yet a day old
     ],
 )
 def test_doubtful_funding_stops_the_record(hours: list[float], problem: str) -> None:
@@ -167,6 +191,34 @@ def test_new_days_keep_each_rate_and_stop_on_an_empty_reply(
     assert np.flatnonzero(grown["f"][:, 0]).tolist() == [first + h for h in (15, 23, 31, 39, 47)]
     funding.clear()
     with pytest.raises(SystemExit, match="missing"):
+        rec.add_new_days(old, end)
+
+
+def test_equal_holes_in_a_row_cannot_lower_the_funding_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, end = 10 * 24, 11 * 24
+    start = int(rec.ORIGIN.astype("datetime64[ms]").astype("int64")) + first * rec.HOUR_MS
+    old = {k: np.full((first, 4), 100.0) for k in "ohlc"} | {"f": np.zeros((first, 4))}
+    old["live"] = np.zeros(4, int)
+    settled = list(range(1, 25))
+
+    def reply(path: str) -> list[Any]:
+        if path.startswith("kline"):
+            return [[str(start + h * rec.HOUR_MS), *["100"] * 4] for h in range(24)]
+        return [
+            {"fundingRateTimestamp": str(start + h * rec.HOUR_MS), "fundingRate": "0.0001"}
+            for h in settled
+        ]
+
+    monkeypatch.setattr(rec, "bybit", reply)
+    w = np.zeros((end, 4))
+    w[first : end - 1, 0] = 0.72
+    result = rec.measure(rec.add_new_days(old, end), w, first, end)
+    assert result["total_pct"] == pytest.approx(-0.27, abs=0.005)
+    settled.remove(10)
+    settled.remove(12)
+    with pytest.raises(SystemExit, match="hole"):
         rec.add_new_days(old, end)
 
 
