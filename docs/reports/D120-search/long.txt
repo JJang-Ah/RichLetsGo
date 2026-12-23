@@ -1,0 +1,11 @@
+long A 1/2/3 2024-01-01 2026-12-22 {'cagr': 65.6, 'total': 348.2, 'mdd': 73.8, 'sharpe': 1.03, 'day': 0.215, 'episodes': 112, 'won': 43, 'best_ep': 286.8, 'total_wo_best': 15.9, 'in_market': 47.7, 'liq': False}
+long A 1/2/3 2023-01-01 2024-01-01 {'cagr': 573.8, 'total': 573.8, 'mdd': 32.0, 'sharpe': 2.63, 'day': 0.621, 'episodes': 27, 'won': 13, 'best_ep': 132.0, 'total_wo_best': 190.4, 'in_market': 62.0, 'liq': False}
+long A 1/2/3 2023-01-01 2026-12-22 {'cagr': 135.7, 'total': 2920.3, 'mdd': 73.8, 'sharpe': 1.46, 'day': 0.317, 'episodes': 138, 'won': 56, 'best_ep': 286.8, 'total_wo_best': 680.8, 'in_market': 51.3, 'liq': False}
+long B 0/0/3 2024-01-01 2026-12-22 {'cagr': 58.5, 'total': 293.6, 'mdd': 41.5, 'sharpe': 1.19, 'day': 0.155, 'episodes': 23, 'won': 11, 'best_ep': 236.4, 'total_wo_best': 17.0, 'in_market': 7.4, 'liq': False}
+long B 0/0/3 2023-01-01 2024-01-01 {'cagr': 75.8, 'total': 75.8, 'mdd': 34.0, 'sharpe': 1.22, 'day': 0.2, 'episodes': 18, 'won': 12, 'best_ep': 57.6, 'total_wo_best': 11.5, 'in_market': 16.6, 'liq': False}
+long B 0/0/3 2023-01-01 2026-12-22 {'cagr': 62.7, 'total': 591.8, 'mdd': 41.5, 'sharpe': 1.19, 'day': 0.166, 'episodes': 41, 'won': 23, 'best_ep': 236.4, 'total_wo_best': 105.7, 'in_market': 9.7, 'liq': False}
+    {'score': '0-50', 'n': 18175, 'days': 1322, 'hit': 50.7, 'gross': 0.137}
+    {'score': '50-80', 'n': 10632, 'days': 1296, 'hit': 49.8, 'gross': 0.195}
+    {'score': '80-90', 'n': 3221, 'days': 710, 'hit': 51.1, 'gross': 0.381}
+    {'score': '90-97', 'n': 1831, 'days': 344, 'hit': 51.6, 'gross': 0.687}
+    {'score': '97-100', 'n': 941, 'days': 141, 'hit': 57.7, 'gross': 1.023}

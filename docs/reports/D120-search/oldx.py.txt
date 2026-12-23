@@ -1,0 +1,21 @@
+import json,time,urllib.request,numpy as np
+from concurrent.futures import ThreadPoolExecutor
+z=np.load('../d115/to2026.npz'); sy=[str(s) for s in z['syms'] if str(s) not in('BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT')]; H=3600000; A=int(np.datetime64('2017-08-18','ms').astype('int64')); B=int(np.datetime64('2023-01-02','ms').astype('int64')); n=(B-A)//H
+def get(q):
+    for k in range(6):
+        try: return json.load(urllib.request.urlopen(urllib.request.Request('https://data-api.binance.vision/api/v3/klines?'+q,headers={'User-Agent':'python'}),timeout=20))
+        except urllib.error.HTTPError as e:
+            if e.code==400: return []
+            time.sleep(1+2*k)
+        except Exception: time.sleep(1+k)
+    raise SystemExit('fetch failed '+q)
+with ThreadPoolExecutor(8) as ex: F=list(ex.map(lambda s:get(f'symbol={s}&interval=1d&startTime=0&limit=1'),sy))
+pick=[s for s,r in zip(sy,F) if r and r[0][0]<int(np.datetime64('2018-11-01','ms').astype('int64'))]; print(len(sy),'design coins, listed by 2018-10:',len(pick),pick)
+O={k:np.full((n,len(pick)),np.nan) for k in 'ohlc'}
+J=[(q,s,a) for q,s in enumerate(pick) for a in range(A,B,1000*H)]
+with ThreadPoolExecutor(8) as ex:
+    for (q,s,a),R in zip(J,ex.map(lambda t:get(f'symbol={t[1]}&interval=1h&startTime={t[2]}&endTime={min(t[2]+1000*H,B)-1}&limit=1000'),J)):
+        for r in R:
+            i=(r[0]-A)//H
+            for j,k in enumerate('ohlc'): O[k][i,q]=float(r[1+j])
+np.savez('oldx.npz',syms=np.array(pick),**O); print('bars per coin',(~np.isnan(O['c'])).sum(0).tolist())

@@ -1,0 +1,49 @@
+B 0.5x 2019-26                     cagr    12.4% mdd  14.2% sharpe  1.19 episodes 64/120 without best 104.1%
+B 0.75x 2019-26                    cagr    18.6% mdd  20.7% sharpe  1.18 episodes 64/120 without best 180.6%
+B 1x 2019-26                       cagr    24.7% mdd  26.8% sharpe  1.17 episodes 64/120 without best 276.1%
+B 1.5x 2019-26                     cagr    36.4% mdd  38.0% sharpe  1.14 episodes 63/120 without best 526.1%
+B 2x 2019-26                       cagr    47.2% mdd  47.7% sharpe  1.12 episodes 63/120 without best 841.0%
+B 3x 2019-26                       cagr    64.3% mdd  64.6% sharpe  1.06 episodes 62/120 without best 1463.6%
+B: multiple with mdd 20% in 2019-22 = 0.72
+B that multiple 2019-22            cagr    20.6% mdd  20.0% sharpe  1.17 episodes 41/79 without best 69.4%
+B that multiple 2023-26            cagr    15.4% mdd  10.8% sharpe  1.25 episodes 23/41 without best 28.4%
+B that multiple 2019               cagr    -3.4% mdd   8.4% sharpe -0.33 episodes 11/22 without best -8.5%
+B that multiple 2020               cagr    49.3% mdd  10.6% sharpe  1.98 episodes 11/25 without best 24.2%
+B that multiple 2021               cagr    54.7% mdd  20.0% sharpe  1.92 episodes 13/20 without best 23.8%
+B that multiple 2022               cagr    -5.3% mdd   8.9% sharpe -0.66 episodes 6/12 without best -7.6%
+B that multiple 2023               cagr    18.6% mdd   8.7% sharpe  1.27 episodes 12/18 without best 5.3%
+B that multiple 2024               cagr    39.7% mdd   7.2% sharpe  2.19 episodes 6/11 without best 1.6%
+B that multiple 2025               cagr     0.8% mdd   9.2% sharpe  0.14 episodes 2/6 without best -2.4%
+B that multiple 2026               cagr     5.8% mdd   6.7% sharpe  0.76 episodes 3/6 without best -1.2%
+A 0.5x 2019-26                     cagr    21.9% mdd  22.7% sharpe  1.28 episodes 119/290 without best 242.3%
+A 0.75x 2019-26                    cagr    32.8% mdd  33.0% sharpe  1.26 episodes 118/290 without best 471.9%
+A 1x 2019-26                       cagr    43.3% mdd  42.5% sharpe  1.24 episodes 118/290 without best 792.7%
+A 1.5x 2019-26                     cagr    62.3% mdd  58.7% sharpe  1.21 episodes 117/290 without best 1670.8%
+A 2x 2019-26                       cagr    77.1% mdd  71.5% sharpe  1.17 episodes 116/290 without best 2565.1%
+A 3x 2019-26                       cagr    88.1% mdd  88.0% sharpe  1.10 episodes 113/290 without best 2497.8%
+A: multiple with mdd 20% in 2019-22 = 0.44
+A that multiple 2019-22            cagr    19.9% mdd  20.0% sharpe  1.14 episodes 60/152 without best 51.1%
+A that multiple 2023-26            cagr    18.8% mdd  16.5% sharpe  1.57 episodes 59/139 without best 58.9%
+A that multiple 2019               cagr   -13.1% mdd  20.0% sharpe -1.07 episodes 15/47 without best -17.8%
+A that multiple 2020               cagr    28.5% mdd  12.7% sharpe  1.39 episodes 13/42 without best 14.6%
+A that multiple 2021               cagr   106.3% mdd  15.6% sharpe  3.28 episodes 18/30 without best 51.0%
+A that multiple 2022               cagr   -10.5% mdd  16.7% sharpe -0.99 episodes 15/35 without best -13.4%
+A that multiple 2023               cagr    40.2% mdd   4.8% sharpe  2.78 episodes 14/28 without best 21.7%
+A that multiple 2024               cagr    35.2% mdd   7.5% sharpe  2.43 episodes 18/40 without best 8.2%
+A that multiple 2025               cagr     2.1% mdd   8.3% sharpe  0.25 episodes 13/38 without best -4.1%
+A that multiple 2026               cagr     2.6% mdd  12.7% sharpe  0.31 episodes 15/35 without best -4.6%
+B 1x long only 2019-22             cagr    27.3% mdd  26.8% sharpe  1.20 episodes 37/64 without best 94.7%
+B 1x long only 2023-26             cagr    21.3% mdd  14.8% sharpe  1.24 episodes 23/41 without best 39.4%
+B 1x short only 2019-22            cagr     0.7% mdd  13.2% sharpe  0.11 episodes 8/20 without best -12.6%
+B 1x short only 2023-26            cagr     0.0% mdd   0.0% sharpe  0.00 episodes 0/0 without best 0.0%
+B 1x without BTC                   cagr    22.3% mdd  27.4% sharpe  1.13 episodes 61/112 without best 233.9%
+B 1x without ETH                   cagr    18.5% mdd  26.3% sharpe  1.04 episodes 52/103 without best 172.2%
+B 1x without SOL                   cagr    15.5% mdd  22.0% sharpe  0.99 episodes 55/108 without best 104.3%
+B 1x without XRP                   cagr    16.4% mdd  29.6% sharpe  1.00 episodes 60/105 without best 148.4%
+B 1x filled 1h later               cagr    23.4% mdd  26.8% sharpe  1.11 episodes 61/120 without best 239.7%
+B 1x filled 3h later               cagr    20.9% mdd  27.2% sharpe  1.01 episodes 59/120 without best 200.0%
+B 1x cost x2                       cagr    21.9% mdd  26.9% sharpe  1.06 episodes 62/120 without best 214.7%
+B 1x cost x3                       cagr    19.1% mdd  26.9% sharpe  0.95 episodes 58/120 without best 163.2%
+beta to BTC 0.06, correlation 0.15
+same coins and hours, always long  cagr    23.0% mdd  26.8% sharpe  1.11 episodes 68/120 without best 236.9%
+share of exposure long 91%

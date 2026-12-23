@@ -1,0 +1,18 @@
+import json,time,urllib.request,numpy as np
+from concurrent.futures import ThreadPoolExecutor
+S=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; H=3600000; A=int(np.datetime64('2017-08-18','ms').astype('int64')); B=int(np.datetime64('2022-01-01','ms').astype('int64')); n=(B-A)//H
+def get(s,a):
+    u=f'https://data-api.binance.vision/api/v3/klines?symbol={s}&interval=1h&startTime={a}&endTime={min(a+1000*H,B)-1}&limit=1000'
+    for k in range(6):
+        try: return json.load(urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'python'}),timeout=20))
+        except Exception as e: err=e; time.sleep(1+k)
+    raise err
+O={k:np.full((n,4),np.nan) for k in 'ohlc'}
+with ThreadPoolExecutor(4) as ex:
+    for q,s in enumerate(S):
+        for R in ex.map(lambda a:get(s,a),range(A,B,1000*H)):
+            for r in R:
+                i=(r[0]-A)//H
+                for j,k in enumerate('ohlc'): O[k][i,q]=float(r[1+j])
+for q,s in enumerate(S): g=~np.isnan(O['c'][:,q]); f=int(np.flatnonzero(g)[0]); print(s,'first',np.datetime64(A,'ms')+np.timedelta64(f,'h'),'missing after start',int((~g[f:]).sum()),'bad',int(((O['h'][:,q]<O['l'][:,q])|(O['l'][:,q]<=0)).sum()))
+z=np.load('four.npz'); d=(int(z['s0'])-A)//H; m=n-d; a,b=O['c'][d:],z['c'][:m]; print('overlap Nov-Dec 2021 close difference Binance vs Bybit: median %.4f%% max %.3f%%'%(np.nanmedian(np.abs(a/b-1))*100,np.nanmax(np.abs(a/b-1))*100)); np.savez('old.npz',A=A,d=d,**O)
