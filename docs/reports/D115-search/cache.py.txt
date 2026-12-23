@@ -1,0 +1,14 @@
+import sqlite3,sys,numpy as np,time
+out=sys.argv[1]; t0=time.time()
+c=sqlite3.connect('file:<DATA_DIR>/d98-design.sqlite?mode=ro&immutable=1',uri=True)
+H=3600000; s0=1635724800000
+syms=[r[0] for r in c.execute('select distinct symbol from bars_1h order by symbol')]
+end=c.execute('select max(start) from bars_1h').fetchone()[0]
+n=(end-s0)//H+1; ix={s:i for i,s in enumerate(syms)}
+A={k:np.full((n,len(syms)),np.nan,dtype=np.float64) for k in 'ohlcv'}
+for s in syms:
+    r=np.array(c.execute('select start,cast(open as real),cast(high as real),cast(low as real),cast(close as real),cast(turnover as real) from bars_1h where symbol=?',(s,)).fetchall())
+    i=((r[:,0]-s0)//H).astype(int)
+    for j,k in enumerate('ohlcv'): A[k][i,ix[s]]=r[:,j+1]
+F=np.array([(t,ix[s],float(x)) for s,t,x in c.execute('select symbol,time,rate from funding')])
+np.savez(out,syms=np.array(syms),s0=s0,F=F,**A); print(n,len(syms),len(F),time.time()-t0)

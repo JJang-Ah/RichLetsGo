@@ -1,0 +1,29 @@
+from sig import *; import sys
+D=Data('design.npz','2022-02-01','2025-01-01'); np.seterr(all='ignore'); part=sys.argv[1]; iv=invvol(D,30)
+def ls(x,m,mn=10,w='iv',q=None):
+    r=ranks(x,m)
+    if q: r=np.where(r>=.5-q,.5,np.where(r<=-.5+q,-.5,0.0*r))
+    r=np.where((m.sum(1)>=mn)[:,None],r,0); W=np.nan_to_num(r*(np.minimum(iv,2) if w=='iv' else 1))
+    p=np.maximum(W,0);q_=np.minimum(W,0); return p/np.maximum(p.sum(1,keepdims=True),1e-9)*.5+q_/np.maximum(-q_.sum(1,keepdims=True),1e-9)*.5
+def stag(W,k=7):
+    return roll(np.nan_to_num(W),k)/k
+fm=lambda L:-roll(D.Fsum,L)
+if part=='phase':
+    m=elig(D,2e7,60); W=ls(fm(7),m)
+    for ph in range(7): run(D,'fund-phase',dict(ph=ph),lambda d:W[d-1],rebal=lambda d:d%7==ph)
+if part=='Lq':
+    for fl in (2e7,1e7):
+        m=elig(D,fl,60)
+        for L in (3,7,14,30):
+            for q,w in ((None,'iv'),(.2,'eq')):
+                W=stag(ls(fm(L),m,w=w,q=q)); run(D,'fund-stag',dict(fl=fl,L=L,q=q,w=w),lambda d:W[d-1],band=.25)
+if part=='mom':
+    m=elig(D,2e7,60); 
+    for nm,x in (('dist30',D.C/rmax(D.C,30)),('dist60',D.C/rmax(D.C,60)),('dist90',D.C/rmax(D.C,90)),('mom28',tsm(D,28)),('mom7',tsm(D,7)),('mom28v',tsm(D,28)/rstd(D.R,30))):
+        for w in('iv','eq'):
+            W=stag(ls(x,m,w=w)); run(D,'mom-stag',dict(x=nm,w=w),lambda d:W[d-1],band=.25)
+if part=='comb':
+    for fl in (2e7,1e7,5e6):
+        m=elig(D,fl,60); 
+        for hold in (3,7,14):
+            x=ranks(fm(7),m)+ranks(D.C/rmax(D.C,60),m); W=stag(ls(x,m),hold); run(D,'fund+dist',dict(fl=fl,hold=hold),lambda d:W[d-1],band=.25)

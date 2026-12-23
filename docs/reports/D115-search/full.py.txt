@@ -1,0 +1,31 @@
+from hourly import *; from r2 import go,B as RB; import sys
+f='to2026.npz'; D=Data(f,'2022-02-01','2026-12-22'); T=trend(D);Nd=neutral(D,parts='d');N=neutral(D); part=sys.argv[1]
+def ds(r): return {str(D.dates[D.a+j])[:10]:v for j,v in enumerate(np.diff(r['eq'])/r['eq'][:-1])}
+def desc(x):
+    ks=sorted(x); y=np.array([x[k] for k in ks]); e=np.cumprod(1+y); n=len(y); yr={}
+    for k in ks: yr.setdefault(k[:4],[]).append(x[k])
+    mo={}; [mo.setdefault(k[:7],[]).append(x[k]) for k in ks]; mm=[np.prod(1+np.array(v))-1 for v in mo.values()]
+    return dict(cagr=round(float(e[-1]**(365/n)-1)*100,1),mdd=round(float((1-e/np.maximum.accumulate(np.r_[1,e])[1:]).max())*100,1),sharpe=round(float(y.mean()/y.std()*365**.5),2),years={k:round(float(np.prod(1+np.array(v))-1)*100,1) for k,v in yr.items()},months_pos=f'{sum(m>0 for m in mm)}/{len(mm)}',best_month=round(float(max(mm))*100,1))
+out={}
+if part=='main':
+    r,_=run(D,'full T+Nd x0.6','frozen',lambda d:.6*(T+Nd)[d-1],band=.25); a=ds(r); print(hourly(D,r,f)[1:])
+    r,_=run(D,'full T+N x0.8','frozen',lambda d:.8*(T+N)[d-1],band=.25); c=ds(r); print(hourly(D,r,f)[1:])
+    r,_=run(D,'full N x0.85','frozen',lambda d:.85*N[d-1],band=.25); print(hourly(D,r,f)[1:])
+    m,days,x=go(RB,'long',.15,'2022-02-01','2026-12-22','2026-12-22'); b={d:0.0 for d in a}
+    for d,v in zip(days,x):
+        if d in b: b[d]=float(v)
+    mix={k:.5*a[k]+.5*b[k] for k in a}
+    for nm,q in (('T+Nd x0.6',a),('alloc trend',b),('half/half',mix),('T+N x0.8',c)): out[nm]=desc(q); print(nm,out[nm])
+    wk=lambda q:np.add.reduceat(np.array([q[k] for k in sorted(q)]),np.arange(0,len(q),7)); print('weekly corr',np.corrcoef(wk(a),wk(b))[0,1].round(2))
+    open('trials.jsonl','a').write(json.dumps(dict(name='half/half post hoc',**out['half/half']))+'\n'); json.dump(out,open('full.json','w'),indent=1)
+if part=='stress':
+    W=.6*(T+Nd)
+    run(D,'full T+Nd slipx2','stress',lambda d:W[d-1],band=.25,slipx=2)
+    r=sim(D,lambda d:W[d-1],band=.25); o=np.argsort(-r['pn'])
+    for k in (1,3): W2=W.copy(); W2[:,o[:k]]=0; run(D,'full T+Nd drop',[str(D.syms[j]) for j in o[:k]],lambda d:W2[d-1],band=.25)
+    for n in (30,90): run(D,'full T+Nd nb',dict(dist=n),lambda d:Wn[n][d-1],band=.25) if (Wn:=globals().setdefault('Wn',{n_:.6*(T+neutral(D,n=n_,parts='d')) for n_ in(30,90)})) else 0
+if part=='alloc':
+    P=('2015-12-01','2026-12-22')
+    print('all 2015-2026',go(RB,'long',.15,*P,P[1])[0])
+    for S_ in (['BTC-USD','SPY','GC=F'],['QQQ','GC=F'],['BTC-USD','QQQ'],['BTC-USD','GC=F']): print('2022-26',S_,go(S_,'long',.15,'2022-01-01',P[1],P[1])[0])
+    print('cost x2',go(RB,'long',.15,'2022-01-01',P[1],P[1],cost=.0031)[0])

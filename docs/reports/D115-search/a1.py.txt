@@ -1,0 +1,4 @@
+from strat import *
+D=Data('design.npz','2025-01-01','2026-01-01'); T=trend(D);N=neutral(D);Nd=neutral(D,parts='d')
+print('eligible',elig(D,2e7,60).sum(1)[D.a::60])
+for nm,W in (('T',T),('N',N),('Nd',Nd),('T+N',T+N)): run(D,'A1 '+nm,'frozen',lambda d:W[d-1],band=.25)

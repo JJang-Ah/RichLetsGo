@@ -1,0 +1,43 @@
+import json,os,sys,numpy as np
+HERE=os.path.dirname(os.path.abspath(__file__))
+SETS={'core6':['GC=F','SI=F','CL=F','SPY','QQQ','EWJ'],'wide10':['GC=F','SI=F','CL=F','HG=F','SPY','QQQ','IWM','EWJ','EWY','EWZ'],'metals':['GC=F','SI=F'],'gold':['GC=F'],'fx+':['GC=F','SI=F','CL=F','SPY','QQQ','EWJ','EURUSD=X','GBPUSD=X','JPY=X','TLT']}
+def load(names,end):
+    J=json.load(open(HERE+'/tradfi.json')); days=[d for d,_ in J['SPY'] if d<end]; ix={d:i for i,d in enumerate(days)}
+    C=np.full((len(days),len(names)),np.nan)
+    for j,n in enumerate(names):
+        for d,c in J[n]:
+            if d in ix and c>0: C[ix[d],j]=1/c if n=='JPY=X' else c
+        for i in range(1,len(days)):
+            if np.isnan(C[i,j]): C[i,j]=C[i-1,j]
+    return days,C
+def book(C,mode='long',ns=(21,63,126,252),tgt=.10,vn=60,fund=.05,cost=.00155,cap=3.0,assetvol=None,band=.2,lag=1):
+    n,k=C.shape; R=np.zeros_like(C); R[1:]=np.nan_to_num(C[1:]/C[:-1]-1); L=np.log(C)
+    sg=sum(np.nan_to_num(np.sign(np.vstack([np.full((m,k),np.nan),L[m:]-L[:-m]]))) for m in ns)/len(ns)
+    if mode=='long': sg=np.maximum(sg,0)
+    if mode=='hold': sg=np.ones_like(sg)
+    if mode=='mix': sg=np.maximum(sg,0); sg[:,1:]=1
+    x=np.zeros(n); w=np.zeros(k); g=np.zeros(n); tr=0; Wt=np.zeros((n,k))
+    for d in range(max(ns)+vn,n):
+        s=d-1-lag  # last close used; trade at close d-1, earn day d
+        v=R[s-vn+1:s+1].std(0)*252**.5; t=np.where(v>0,sg[s]/np.maximum(v,.05),0)
+        if np.abs(t).sum()>0:
+            pv=(R[s-120+1:s+1]@t).std()*252**.5; base=(R[s-120+1:s+1]@(1/np.maximum(v,.05))).std()*252**.5
+            t=t*tgt/max(base,1e-9)          # scale by the always-on book so weak signals mean less risk
+            if np.abs(t).sum()>cap: t*=cap/np.abs(t).sum()
+        ch=(np.abs(t-w)>band*np.maximum(np.abs(t),np.abs(w)))|(np.sign(t)!=np.sign(w)); nw=np.where(ch,t,w)
+        c=np.abs(nw-w).sum(); tr+=c; w=nw; g[d]=np.abs(w).sum(); Wt[d]=w
+        x[d]=w@R[d]-c*cost-(np.abs(w)*fund).sum()/252
+        w=w*(1+R[d])/(1+x[d])
+    return x,g,tr
+def st(days,x,a,b):
+    i=[k for k,d in enumerate(days) if a<=d<b]; y=x[i]; e=np.cumprod(1+y); yr={}
+    for k in i: yr.setdefault(days[k][:4],[]).append(x[k])
+    return dict(cagr=round(float(e[-1]**(252/len(y))-1)*100,1),mdd=round(float((1-e/np.maximum.accumulate(np.r_[1,e])[1:]).max())*100,1),sharpe=round(float(y.mean()/y.std()*252**.5),2),vol=round(float(y.std()*252**.5)*100,1),pos_years=f"{sum(np.prod(1+np.array(v))>1 for v in yr.values())}/{len(yr)}",last5={k:round(float(np.prod(1+np.array(v))-1)*100,1) for k,v in list(yr.items())[-6:]})
+if __name__=='__main__':
+    for nm,S in SETS.items():
+        days,C=load(S,'2025-01-01')
+        for mode in('long','ls'):
+            for ns in ((21,63,126,252),(63,),(252,)):
+                x,g,tr=book(C,mode,ns); m=st(days,x,'2005-01-01','2025-01-01'); p=dict(set=nm,mode=mode,ns=ns)
+                open(HERE+'/trials.jsonl','a').write(json.dumps(dict(name='tradfi-trend',params=p,period=['2005-01-01','2025-01-01'],**m))+'\n')
+                print(f"{nm:7}{mode:5}{str(ns):20}",m,'gross',round(g[g>0].mean(),2))

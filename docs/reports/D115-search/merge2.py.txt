@@ -1,0 +1,14 @@
+import sqlite3,numpy as np
+H=3600000; s0=1635724800000; z=np.load('design.npz'); syms=list(z['syms']); n0=z['c'].shape[0]; end=1798070400000; n=(end-s0)//H
+c=sqlite3.connect('late.sqlite'); new=[r[0] for r in c.execute('select distinct symbol from bars_1h') if r[0] not in syms]; print('not in D98 db',new); syms+=new; ix={s:i for i,s in enumerate(syms)}
+A={k:np.full((n,len(syms)),np.nan) for k in 'ohlcv'}
+for k in 'ohlcv': A[k][:n0,:z[k].shape[1]]=z[k]
+gap=[]
+for s in syms:
+    r=np.array(c.execute('select start,cast(open as real),cast(high as real),cast(low as real),cast(close as real),cast(turnover as real) from bars_1h where symbol=? and start>=? and start<?',(s,s0+n0*H,end)).fetchall())
+    if len(r):
+        i=((r[:,0]-s0)//H).astype(int)
+        for j,k in enumerate('ohlcv'): A[k][i,ix[s]]=r[:,j+1]
+    if s in ix and ix[s]<z['c'].shape[1] and np.isfinite(z['c'][-1,ix[s]]) and len(r)<n-n0: gap.append((s,len(r)))
+F=np.array([(t,ix[s],float(x)) for s,t,x in c.execute('select symbol,time,rate from funding') if t<=end]); D=z['F']; F=np.vstack([D,F[F[:,0]>D[:,0].max()]])
+np.savez('to2026.npz',syms=np.array(syms),s0=s0,F=F,**A); print('hours expected',n-n0,'live at join with fewer bars (delisted or missing):',gap)

@@ -1,0 +1,14 @@
+from tf import *; import sys
+FD={'BTC-USD':.10,'QQQ':.05,'SPY':.05,'GC=F':.05}
+def go(S,mode,tgt,a,b,end,**k):
+    days,C=load(S,end); s0=next(i for i in range(len(C)) if np.isfinite(C[i]).all()); days=days[s0:];C=C[s0:]
+    x,g,tr=book(C,mode,tgt=tgt,fund=k.pop('fund',np.array([FD[s] for s in S])),cap=2.0,**k); m=st(days,x,a,b)
+    y=[v for d,v in zip(days,x) if a<=d<b]; m['gross']=round(float(np.mean([v for d,v in zip(days,g) if a<=d<b])),2); return m,days,x
+def log(nm,p,m,per): open(HERE+'/trials.jsonl','a').write(json.dumps(dict(name=nm,params=p,period=per,**m))+'\n'); print(nm,p,m,flush=True)
+B=['BTC-USD','QQQ','GC=F']
+if __name__=='__main__':
+    P=['2015-12-01','2022-01-01']
+    for mode in('hold','long'):
+        for t in (.10,.12,.15): log('r2',dict(mode=mode,tgt=t),go(B,mode,t,*P,P[1])[0],P)
+        for S in (['BTC-USD','SPY','GC=F'],['QQQ','GC=F'],['BTC-USD','QQQ'],['BTC-USD','GC=F']): log('r2 set',dict(mode=mode,S=S),go(S,mode,.12,*P,P[1])[0],P)
+        for S in (['QQQ','GC=F'],['SPY','GC=F']): log('r2 old',dict(mode=mode,S=S),go(S,mode,.12,'2002-01-01','2015-12-01','2015-12-01')[0],['2002','2015-12'])

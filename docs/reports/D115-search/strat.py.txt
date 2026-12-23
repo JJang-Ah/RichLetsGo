@@ -1,0 +1,15 @@
+from sig import *
+np.seterr(all='ignore')
+NS=(5,10,20,30,60,90)
+def trend(D,top=5,fl=5e7,ns=NS,tgt=.5):
+    L=sum(donch(D,n) for n in ns)/len(ns); m=topn(D.T30,elig(D,fl,60),top)
+    return np.nan_to_num(L*m*invvol(D,60,tgt))/np.maximum(m.sum(1,keepdims=True),1)
+def ls(D,x,m,mn=10):
+    r=ranks(x,m); r=np.where((m.sum(1)>=mn)[:,None],r,0); W=np.nan_to_num(r*np.minimum(invvol(D,30),2))
+    p=np.maximum(W,0);q=np.minimum(W,0); return p/np.maximum(p.sum(1,keepdims=True),1e-9)*.5+q/np.maximum(-q.sum(1,keepdims=True),1e-9)*.5
+def stag(W,k=7): return roll(np.nan_to_num(W),k)/k
+def neutral(D,fl=2e7,L=7,n=60,hold=7,parts='fd'):
+    m=elig(D,fl,60); x=0
+    if 'f' in parts: x=x+ranks(-roll(D.Fsum,L),m)
+    if 'd' in parts: x=x+ranks(D.C/rmax(D.C,n),m)
+    return stag(ls(D,x,m),hold)

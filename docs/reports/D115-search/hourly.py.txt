@@ -1,0 +1,10 @@
+from strat import *
+def hourly(D,r,file='design.npz'):
+    """mark every hour; returns hourly equity on closes and the adverse-extreme equity"""
+    z=np.load(os.path.join(HERE,file)); C=z['c'];Hi=z['h'];Lo=z['l']; eq=r['eq']; W=r['W']; hc=[];ha=[]
+    for k in range(len(W)):
+        d=r['a']+k; s=slice(24*d+1,24*d+25); w=W[k]; i=np.flatnonzero(w); p0=D.P[d,i]
+        f=lambda A:(np.where(np.isfinite(A[s][:,i]),A[s][:,i],np.nan))
+        c=f(C)/p0-1; c=np.where(np.isfinite(c),c,0); a=np.where(w[i]>0,f(Lo),f(Hi))/p0-1; a=np.where(np.isfinite(a),a,c)
+        hc+=list(eq[k]*(1+c@w[i])); ha+=list(eq[k]*(1+a@w[i]))
+    hc=np.array(hc);ha=np.array(ha); pk=np.maximum.accumulate(hc); return hc,round(float((1-hc/pk).max()*100),1),round(float((1-ha/pk).max()*100),1)

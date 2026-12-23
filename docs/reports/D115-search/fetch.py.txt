@@ -1,0 +1,48 @@
+"""Public Bybit 1h bars and funding for DESIGN contracts only, outside the D98 window."""
+import json,sys,sqlite3,time,urllib.request
+from concurrent.futures import ThreadPoolExecutor
+import threading
+root,out,mode=sys.argv[1:4]
+H=3600000; W0=1583020800000; D0=1635724800000; D1=1791504000000; NOW=1798070400000
+pool=json.load(open(root+'/docs/reports/D98-pool.json',encoding='utf-8'))['body']['contracts']
+des=[c for c in pool if c['pool']=='DESIGN' and not c['excluded_reason']]
+if mode=='early': jobs=[(c['symbol'],max(W0,c['launch']//H*H),D0) for c in des if c['launch']<D0]
+else: jobs=[(c['symbol'],D1,NOW) for c in des if c['status']=='Trading' or (c['delist'] or 0)>D1]
+print(mode,len(jobs),flush=True)
+lock=threading.Lock(); last=[0.0]
+def get(url):
+    for k in range(6):
+        with lock:
+            w=last[0]+0.07-time.time()
+            if w>0: time.sleep(w)
+            last[0]=time.time()
+        try:
+            r=json.load(urllib.request.urlopen(urllib.request.Request('https://api.bybit.com/v5/market/'+url,headers={'User-Agent':'research-client'}),timeout=20))
+            if r['retCode']==0: return r['result']['list']
+            if r['retCode'] in (10006,10016): time.sleep(3); err=RuntimeError(url+str(r)); continue
+            return ('err',r['retCode'],r['retMsg'])
+        except Exception as e: err=e; time.sleep(2*(k+1))
+    raise err
+def one(j):
+    s,a,b=j; bars=[]; fund=[]
+    t=a
+    while t<b:
+        e=min(b,t+1000*H)-H
+        r=get(f'kline?category=linear&symbol={s}&interval=60&start={t}&end={e}&limit=1000')
+        if isinstance(r,tuple): return s,r,[],[]
+        bars+=[(s,int(x[0]),*x[1:7]) for x in r]; t=e+H
+    e=b-1
+    while True:
+        r=get(f'funding/history?category=linear&symbol={s}&startTime={a}&endTime={e}&limit=200')
+        if isinstance(r,tuple): return s,r,[],[]
+        fund+=[(s,int(x['fundingRateTimestamp']),x['fundingRate']) for x in r]
+        if len(r)<200: break
+        e=int(r[-1]['fundingRateTimestamp'])-1
+    return s,None,bars,fund
+db=sqlite3.connect(out)
+db.executescript('create table if not exists bars_1h(symbol,start integer,open,high,low,close,volume,turnover,primary key(symbol,start));create table if not exists funding(symbol,time integer,rate,primary key(symbol,time));')
+with ThreadPoolExecutor(10) as ex:
+    for s,err,b,f in ex.map(one,jobs):
+        if err: print(s,err,flush=True)
+        db.executemany('insert or ignore into bars_1h values(?,?,?,?,?,?,?,?)',b); db.executemany('insert or ignore into funding values(?,?,?)',f); db.commit()
+print(db.execute('select count(*),count(distinct symbol) from bars_1h').fetchone(),db.execute('select count(*) from funding').fetchone())

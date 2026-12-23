@@ -1,0 +1,20 @@
+from sig import *; import sys
+np.seterr(all='ignore'); part=sys.argv[1]
+NS=(5,10,20,30,60,90)
+if part=='early':
+    D=Data('full.npz','2020-10-01','2022-01-01'); iv=invvol(D); L=sum(donch(D,n) for n in NS)/6
+    print('eligible',elig(D,5e7,60).sum(1)[D.a::60])
+    for top,fl in ((2,2e8),(5,5e7),(10,2e7),(20,2e7)):
+        m=topn(D.T30,elig(D,fl,60),top); W=L*m*iv/np.maximum(m.sum(1,keepdims=True),1)*2; run(D,'donch-long-2021',dict(top=top),lambda d:W[d-1],band=.2)
+if part=='btc':
+    J=json.load(open('tradfi.json'))['BTC-USD']; J=[x for x in J if x[0]<'2022-01-01']; c=np.array([x[1] for x in J]); days=[x[0] for x in J]
+    class X:pass
+    D=X(); D.C=c[:,None]; D.R=np.r_[np.nan,c[1:]/c[:-1]-1][:,None]
+    for ns in (NS,(5,10,20),(30,60,90),(20,)):
+        st_=sum(donch(D,n) for n in ns)[:,0]/len(ns); v=rstd(D.R,60)[:,0]*365**.5; w=np.minimum(st_*.5/v,2); eq=[1];yr={};cur=0
+        for i in range(120,len(c)-1):
+            t=w[i-1] if abs(w[i-1]-cur)>.2*max(abs(w[i-1]),abs(cur)) else cur   # one-day lag, 10%/yr funding on longs
+            r=t*D.R[i+1-0,0]-abs(t-cur)*.00155-t*.10/365; cur=t; eq.append(eq[-1]*(1+r)); yr.setdefault(days[i+1][:4],[]).append(r)
+        eq=np.array(eq);x=eq[1:]/eq[:-1]-1
+        m=dict(cagr=round(float(eq[-1]**(365/len(x))-1)*100,1),mdd=round(float((1-eq/np.maximum.accumulate(eq)).max())*100,1),sharpe=round(float(x.mean()/x.std()*365**.5),2),years={k:round(float(np.prod(1+np.array(v))-1)*100) for k,v in yr.items()})
+        open('trials.jsonl','a').write(json.dumps(dict(name='btc-donch-2015-2021',params=ns,**m))+'\n'); print(ns,m)

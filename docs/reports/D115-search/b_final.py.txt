@@ -1,0 +1,11 @@
+from hourly import *
+import os.path
+lock=os.path.join(HERE,'B.done'); assert not os.path.exists(lock),'period B was already opened'; open(lock,'w').write('opened')
+f='to2026.npz'; D=Data(f,'2026-01-01','2026-12-22'); T=trend(D);N=neutral(D);Nd=neutral(D,parts='d'); out={}
+print('eligible',elig(D,2e7,60).sum(1)[D.a::40])
+for nm,W in (('1 T+N x0.8',.8*(T+N)),('2 N x0.85',.85*N),('3 T+Nd x0.6',.6*(T+Nd))):
+    r,m=run(D,'B '+nm,'frozen',lambda d:W[d-1],band=.25); hc,a,b=hourly(D,r,f); x=np.diff(r['eq'])/r['eq'][:-1]; mo={}
+    [mo.setdefault(str(D.dates[D.a+j])[:7],[]).append(v) for j,v in enumerate(x)]; o=np.argsort(-r['pn'])
+    out[nm]=dict(m,hourly_mdd=a,adverse_mdd=b,total=round(float(r['eq'][-1]-1)*100,1),months={k:round(float(np.prod(1+np.array(v))-1)*100,1) for k,v in mo.items()},top=[(str(D.syms[j]),round(float(r['pn'][j])*100,1)) for j in list(o[:4])+list(o[-4:])])
+    print('  ',out[nm])
+json.dump(out,open(os.path.join(HERE,'B.json'),'w'),indent=1)

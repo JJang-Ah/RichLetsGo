@@ -1,0 +1,35 @@
+from sig import *; import sys
+D=Data('design.npz','2022-02-01','2025-01-01'); np.seterr(all='ignore'); part=sys.argv[1]
+b=D.ix['BTCUSDT'];e=D.ix['ETHUSDT']; iv=invvol(D,30)
+if part=='chars':
+    vol=rstd(D.R,30); T7=roll(np.nan_to_num(D.V),7)/7
+    ch=dict(lowvol=-vol,lowmax=-rmax(np.where(np.isfinite(D.R),D.R,-np.inf),28),size=np.log(D.T30),lowattn=-T7/D.T30,rev3=-tsm(D,3),rev1=-tsm(D,1),old=D.age.astype(float),highdist=D.C/rmax(D.C,60),lowfund=-roll(D.Fsum,7),highfund=roll(D.Fsum,30))
+    for fl,mn in ((2e7,10),(5e6,20)):
+        m=elig(D,fl,60)
+        for k,x in ch.items():
+            r=ranks(x,m); r=np.where((m.sum(1)>=mn)[:,None],r,0); W=np.nan_to_num(r*np.minimum(iv,2)); 
+            p=np.maximum(W,0);q=np.minimum(W,0); W=p/np.maximum(p.sum(1,keepdims=True),1e-9)*.5+q/np.maximum(-q.sum(1,keepdims=True),1e-9)*.5
+            run(D,'char-'+k,dict(floor=fl),lambda d:W[d-1],rebal=lambda d:d%7==4)
+if part=='new':
+    for fl in (5e6,2e7):
+        for lo,hi in ((7,60),(14,90),(30,180),(7,180)):
+            T=roll(np.nan_to_num(D.V),7)/7; m=(T>=fl)&(D.age>=lo)&(D.age<hi)&np.isfinite(D.C); m[:32]=False
+            n=m.sum(1); W=-(m*1.0)*np.minimum(.5/np.maximum(n,1),.05)[:,None]
+            W[:,b]=-W.sum(1)*1.0
+            run(D,'newlist-short',dict(floor=fl,age=(lo,hi)),lambda d:W[d-1],band=.2,rebal=lambda d:d%7==4)
+if part=='carry':
+    # spot long + perp short, funding only, two-leg cost 2*(.1%+.055%+2 slip)
+    for fl in (2e7,2e8):
+        for q in (.10,.20):
+            for top in (5,):
+                f7=roll(D.Fsum,7)/7*365; m=elig(D,fl,60)&(f7>q); st=np.zeros(len(D.syms),bool); eq=[1.0]; yr={}
+                for d in range(D.a,D.b):
+                    el=elig(D,fl,60)[d-1] if d==D.a else None
+                    ok=(D.T30[d-1]>=fl)&np.isfinite(D.P[d])&np.isfinite(D.G[d]); keep=st&ok&(f7[d-1]>q/4)
+                    cand=np.where(ok&(D.age[d-1]>=60)&(f7[d-1]>q)&~keep,f7[d-1],-np.inf); new=keep.copy()
+                    for i in np.argsort(-cand)[:max(0,top-keep.sum())]:
+                        if np.isfinite(cand[i]): new[i]=True
+                    w=.5/top*2/2  # half the cash in spot, half as margin, spread over `top`
+                    ch=new^st; x=w*(D.F[d][new].sum()-(ch*(.001+.00055+2*D.slip[d-1])).sum()); eq.append(eq[-1]*(1+x)); yr.setdefault(D.dates[d].year,[]).append(x); st=new
+                r=dict(eq=np.array(eq),a=D.a,turn=0,cost=0,fund=0,gross=0); m_=stats(D,r); 
+                open('trials.jsonl','a').write(json.dumps(dict(name='carry-funding-only',params=dict(floor=fl,q=q,top=top),period=['2022-02-01','2025-01-01'],**m_))+'\n'); print('carry',fl,q,top,m_)

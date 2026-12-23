@@ -1,0 +1,18 @@
+import json,sys,numpy as np
+from sig import *
+np.seterr(all='ignore'); R=sys.argv[1]; D=Data('design.npz','2022-02-01','2025-01-01'); cut=ms('2024-12-25')
+P=[json.loads(l) for l in open(R+'/reports/D102-study-result/D102-study-periods.jsonl')]
+P=[p for p in P if p['t']<cut]   # development years only
+for c in ('L1-H3','L1-H7','L7-H3','L7-H7'):
+    q=[p for p in P if p['combination']==c and p['kind']!='cash']; x=np.array([float(p['net_return']) for p in q]); H=int(c[-1])
+    print(c,len(q),'mean',round(x.mean()*100,3),'ann.sharpe',round(x.mean()/x.std()*(365/H)**.5,2),'price',round(np.mean([float(p['price']) for p in q])*100,3),'fund',round(np.mean([float(p['funding']) for p in q])*100,3),'cost',round(np.mean([float(p['cost']) for p in q])*100,3))
+# replicate L7-H7 with this engine: same dates, n>=25, 20% legs equal weight
+q={ (p['t']-D.day0)//DAY:p for p in P if p['combination']=='L7-H7'}
+m=elig(D,2e7,60); r=ranks(-roll(D.Fsum,7),m); mine=[];theirs=[];ov=[]
+for d,p in q.items():
+    if p['kind']=='cash' or d<D.a: continue
+    i=np.flatnonzero(np.isfinite(r[d-1])); o=i[np.argsort(-r[d-1,i])]; k=int(.2*len(o)); L=o[:k];Sx=o[-k:]
+    ov.append(len({D.syms[j] for j in L}&set(p['long']))/max(len(p['long']),1))
+    w=np.zeros(len(D.syms)); w[L]=.5/k; w[Sx]=-.5/k; g=np.nancumprod(np.where(np.isfinite(D.G[d:d+7]),D.G[d:d+7],1),0)[-1]; mine.append(float((w*(g-1)).sum())); theirs.append(float(p['price']))
+mine=np.array(mine);theirs=np.array(theirs); print('n',len(mine),'long overlap',np.mean(ov),'corr',np.corrcoef(mine,theirs)[0,1],'mean',mine.mean(),theirs.mean())
+print(m.sum(1)[D.a::90])
