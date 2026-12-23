@@ -26,11 +26,14 @@ HOUR_MS = 3_600_000
 COST = 0.00075  # per side
 HOLD = 24  # hours; one decision every 4 hours, so six decisions overlap
 WARMUP_DAYS = 61
-# name: (score >= 80, >= 90, >= 97) as multiples of equity; the largest is also the total cap
+NO_LIMIT = float("inf")
+# name: ((score >= 80, >= 90, >= 97) as multiples of equity, limit per coin)
+# the largest of the three is also the cap on all coins together
 PLANS = {
-    "97+ x0.72 (main)": (0.0, 0.0, 0.72),
-    "97+ x3": (0.0, 0.0, 3.0),
-    "80/90/97 x1/2/3": (1.0, 2.0, 3.0),
+    "97+ x0.72 (main)": ((0.0, 0.0, 0.72), NO_LIMIT),
+    "97+ x0.72, coin x0.36": ((0.0, 0.0, 0.72), 0.36),
+    "97+ x3": ((0.0, 0.0, 3.0), NO_LIMIT),
+    "80/90/97 x1/2/3": ((1.0, 2.0, 3.0), NO_LIMIT),
 }
 
 
@@ -227,12 +230,19 @@ def score(market: dict[str, Any], refits: list[int]) -> tuple[Any, Any, Any]:
 # --- positions and results ------------------------------------------------------------------
 
 
-def exposures(hours: Any, points: Any, direction: Any, plan: tuple[float, float, float]) -> Any:
+def exposures(
+    hours: Any,
+    points: Any,
+    direction: Any,
+    plan: tuple[float, float, float],
+    coin_limit: float = NO_LIMIT,
+) -> Any:
     """Signed multiples of equity held during each hour, entered at the next open."""
     p, cap, n = points[hours], max(plan), len(points)
     size = np.where(p >= 97, plan[2], np.where(p >= 90, plan[1], np.where(p >= 80, plan[0], 0.0)))
     want = size * direction[hours]
     want /= np.maximum(np.abs(want).sum(1) / cap, 1)[:, None]
+    want = np.clip(want, -coin_limit, coin_limit)
     parts = HOLD // 4
     held = sum(np.r_[np.zeros((j, 4)), want][: len(want)] for j in range(parts)) / parts
     out = np.zeros((n, 4))
@@ -360,9 +370,9 @@ def main() -> None:
     )
     recent = hours[hours >= begin - 1]
     print("decisions", len(recent), "| 97+ calls", int((points[recent] >= 97).sum()))
-    for name, plan in PLANS.items():
-        w = exposures(hours, points, direction, plan)
-        print(f"{name:18}", json.dumps(measure(market, w, begin, end)))
+    for name, (plan, coin_limit) in PLANS.items():
+        w = exposures(hours, points, direction, plan, coin_limit)
+        print(f"{name:22}", json.dumps(measure(market, w, begin, end)))
     last = hours[-1]
     for q, coin in enumerate(COINS):
         side = "long" if direction[last, q] > 0 else "short"

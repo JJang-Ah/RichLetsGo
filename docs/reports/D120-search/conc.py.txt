@@ -1,0 +1,10 @@
+import numpy as np; from ver import *
+o,h,l,c,f,live,t0=load(); z=np.load('sc.npz'); S,D=z['S'],z['D']; ix=lambda d:int((np.datetime64(d)-t0).astype(int))*24; a,m,b=ix('2019-01-01'),ix('2023-01-01'),len(o); K=np.arange(24*61-1,b-1,4); E=[a-1]
+T=.72*book(K,E,S,D,(0,0,1)); w=np.abs(T[a:]); g=w.sum(1); on=g>0; n=(w[on]>0).sum(1)
+print('hours held share by number of coins',{k:round(float((n==k).mean()*100),1) for k in(1,2,3,4)}); print('avg total when held %.1f%% of capital'%(g[on].mean()*100),'| share of held hours at full 72%%: %.1f%%'%((g[on]>.7199).mean()*100),'| one coin alone at full 72%%: %.1f%%'%(((w[on].max(1))>.7199).mean()*100)); print('largest coin share of the position, mean %.0f%%'%((w[on].max(1)/g[on]).mean()*100))
+def capped(x):   # same calls, each coin limited to x of capital
+    k=K[K>=E[0]]; W=np.where(S[k]>=97,.72,0.)*D[k]; W/=np.maximum(np.abs(W).sum(1)/.72,1)[:,None]; W=np.clip(W,-x,x); M=sum(np.r_[np.zeros((j,4)),W[:len(W)-j]] for j in range(6))/6; Q_=np.zeros((b,4))
+    for j in range(4): i=k+1+j; u=i<b; Q_[i[u]]=M[u]
+    return Q_
+for x in(.72,.36,.18):
+    for p,q,nm in((a,m,'2019-22'),(m,b,'2023-26')): r=run(capped(x),o,h,l,f,p,q); print(f'per coin max {x:.0%} {nm} cagr {r["cagr"]}% mdd {r["mdd"]}%')

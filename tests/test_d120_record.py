@@ -54,6 +54,17 @@ def test_position_starts_at_the_next_open_and_total_is_capped() -> None:
     assert np.abs(w).sum(1).max() == pytest.approx(3)
 
 
+def test_coin_limit_binds_only_on_a_concentrated_position() -> None:
+    hours = np.arange(3, 99, 4)
+    points, direction = np.zeros((100, 4)), -np.ones((100, 4))
+    points[:, 0] = 99
+    w = rec.exposures(hours, points, direction, (0.0, 0.0, 0.72), 0.36)
+    assert w.min() == pytest.approx(-0.36) and not w[:, 1:].any()
+    points[:] = 99
+    w = rec.exposures(hours, points, direction, (0.0, 0.0, 0.72), 0.36)
+    assert w.min() == pytest.approx(-0.18)
+
+
 def test_costs_funding_and_liquidation() -> None:
     m = {k: np.full((48, 4), 100.0) for k in "ohlc"} | {"f": np.zeros((48, 4))}
     w = np.zeros((48, 4))
