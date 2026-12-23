@@ -59,7 +59,9 @@ def sessions(market: Market, segment: Segment, regular: Sequence[Sequence[Any]])
 class Feed(Protocol):
     """Everything the strategy may read. Each call stays inside one allowed window."""
 
-    def bars(self, contract: ContractId, start: int, end: int) -> dict[int, Bar]: ...
+    def bars(self, contract: ContractId, start: int, end: int) -> dict[int, Bar]:
+        """Raw bars as served; `Evidence.tradable` removes those a halt touches."""
+        ...
 
     def hourly(self, contract: ContractId, start: int, end: int) -> dict[int, str]: ...
 

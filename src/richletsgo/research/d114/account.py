@@ -7,6 +7,7 @@ from decimal import Decimal, localcontext
 from typing import Any
 
 from .contracts import ContractId
+from .evidence import Evidence
 from .gate1 import Settled, settlements
 from .model import (
     CONTEXT,
@@ -395,6 +396,7 @@ def simulate(
     orders: Sequence[Order],
     specs: Mapping[ContractId, Spec],
     feed: Feed,
+    evidence: Evidence,
 ) -> Result:
     """Every evaluated calendar day gets a row, also after the account stopped or ended."""
     queue: dict[int, list[Order]] = {}
@@ -412,7 +414,9 @@ def simulate(
                 if session is not None:
                     closes += (session.end - session.start) // FIVE
                     if account.ended is None:
-                        for used in _run_day(account, session, queue.get(day, []), specs, feed):
+                        for used in _run_day(
+                            account, session, queue.get(day, []), specs, feed, evidence
+                        ):
                             total += used
                             peak = max(peak, used)
                 account.day.end = account.cash
@@ -452,6 +456,7 @@ def _run_day(
     orders: Sequence[Order],
     specs: Mapping[ContractId, Spec],
     feed: Feed,
+    evidence: Evidence,
 ) -> list[Decimal]:
     """Exposure (absolute notional over equity) at each five-minute close with a position."""
     exposure: list[Decimal] = []
@@ -462,7 +467,8 @@ def _run_day(
         return exposure
     first = min(due)
     bars = {
-        c: feed.bars(c, first, session.end) for c in sorted({o.signal.contract for o in orders})
+        c: evidence.tradable(c, feed.bars(c, first, session.end))
+        for c in sorted({o.signal.contract for o in orders})
     }
     for at in range(first, session.flat + FIVE, FIVE):
         now = {c: found.get(at) for c, found in bars.items()}

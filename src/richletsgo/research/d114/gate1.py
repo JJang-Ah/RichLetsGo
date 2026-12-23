@@ -6,6 +6,7 @@ from decimal import Decimal, localcontext
 from typing import Any
 
 from .contracts import ContractId
+from .evidence import Evidence
 from .model import (
     CONTEXT,
     FEE,
@@ -86,7 +87,7 @@ def settlements(
 
 
 def leave(order: Order, bars: dict[int, Bar]) -> Exit | None:
-    """First exit of one position; bars absent inside a halt are waited out."""
+    """First exit of one position; bars that a halt removed are waited out."""
     entry, flat = order.signal.at, order.signal.session.flat
     for at in range(entry, flat + FIVE, FIVE):
         bar = bars.get(at)
@@ -99,7 +100,7 @@ def leave(order: Order, bars: dict[int, Bar]) -> Exit | None:
     return None
 
 
-def follow(orders: Sequence[Order], feed: Feed) -> Followed:
+def follow(orders: Sequence[Order], feed: Feed, evidence: Evidence) -> Followed:
     """Orders of one contract in time order."""
     result = Followed([], 0, [])
     held = 0
@@ -111,7 +112,9 @@ def follow(orders: Sequence[Order], feed: Feed) -> Followed:
                 held += 1
                 continue
             session = signal.session
-            bars = feed.bars(signal.contract, signal.at, session.end)
+            bars = evidence.tradable(
+                signal.contract, feed.bars(signal.contract, signal.at, session.end)
+            )
             found = leave(order, bars)
             if found is None:
                 result.unresolved.append(order)

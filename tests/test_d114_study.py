@@ -3,7 +3,7 @@
 import csv
 import importlib.util
 import json
-import shutil
+import subprocess
 import sys
 from contextlib import nullcontext
 from decimal import Decimal
@@ -429,6 +429,7 @@ def test_command_registers_then_runs_one_market_alone(tmp_path, monkeypatch, too
     replaced = {
         "MARKETS": {name: market},
         "REPORTS": reports,
+        "refuse_published": lambda market: None,
         "require_merged": lambda root: "commit",
         "verify_rules": lambda root: None,
         "load_settings": lambda path: (work, "url"),
@@ -470,11 +471,80 @@ def test_command_registers_then_runs_one_market_alone(tmp_path, monkeypatch, too
     other = "stock" if name == "coin" else "coin"
     assert set(opened) == {name}
     assert not [p.name for p in work.iterdir() if other in p.name.lower()]
-    # A copy without the start record is stopped by the published result.
-    elsewhere = tmp_path / "elsewhere"
-    shutil.copytree(work, elsewhere)
-    device.start_record(elsewhere, market).unlink()
-    shutil.copy(work / f"D114-{name}-result.json", reports)
-    monkeypatch.setattr(tool, "load_settings", lambda path: (elsewhere, "url"))
-    with pytest.raises(SystemExit, match="already judged"):
+
+
+def git(folder, *args):
+    author = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "-C", str(folder), *author, *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def old_checkout(tmp_path, monkeypatch, tool):
+    """A clone at the registration commit, and a second clone that can publish to its origin."""
+    origin, writer, old = (tmp_path / n for n in ("origin.git", "writer", "old"))
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    subprocess.run(["git", "clone", "-q", str(origin), str(writer)], check=True)
+    reports = writer / "docs/reports"
+    reports.mkdir(parents=True)
+    (reports / "D114-coin-registration.json").write_text("{}", encoding="utf-8")
+    git(writer, "checkout", "-q", "-B", "main")
+    git(writer, "add", "."), git(writer, "commit", "-qm", "register")
+    git(writer, "push", "-q", "origin", "main")
+    subprocess.run(["git", "clone", "-q", str(origin), str(old)], check=True)
+
+    def publish(name):
+        """The only outcome of its market on origin/main."""
+        for earlier in reports.glob(f"{name[:9]}*"):
+            if "registration" not in earlier.name:
+                earlier.unlink()
+        (reports / name).write_text("{}", encoding="utf-8")
+        git(writer, "add", "."), git(writer, "commit", "-qm", name)
+        git(writer, "push", "-q", "origin", "main")
+
+    monkeypatch.setattr(tool, "ROOT", old)
+    monkeypatch.setattr(tool, "REPORTS", old / "docs/reports")
+    return origin, old, publish
+
+
+def test_an_older_merged_checkout_sees_the_result_published_later(monkeypatch, tool, old_checkout):
+    _, old, publish = old_checkout
+    reached = []
+
+    def stop(*args, **kwargs):
+        reached.append(args)
+        raise SystemExit("went on")
+
+    # The first thing after the check. Everything that opens data comes later.
+    monkeypatch.setattr(tool, "require_merged", stop)
+    monkeypatch.setattr(tool, "verify_rules", lambda root: None)
+    for opener in ("Store", "dataset_lock", "coin_source", "load_settings"):
+        monkeypatch.setattr(tool, opener, lambda *a, **k: pytest.fail("data was opened"))
+
+    def command(*step):
+        argv = ["d114_study.py", "coin", *step, "--config", "c", "--evidence", "e"]
+        monkeypatch.setattr(sys, "argv", argv)
+        tool.main()
+
+    publish("D114-stock-result.json")  # the other market does not matter
+    with pytest.raises(SystemExit, match="went on"):
         command("run", "--single-run")
+    for name in ("result", "failure", "run"):
+        publish(f"D114-coin-{name}.json")
+        assert not (old / f"docs/reports/D114-coin-{name}.json").exists()
+        for step in (("run", "--single-run"), ("register",)):
+            with pytest.raises(SystemExit, match=f"D114-coin-{name}.json is published"):
+                command(*step)
+    assert len(reached) == 1
+
+
+def test_an_unreachable_origin_or_a_local_result_also_stops(tool, old_checkout):
+    origin, old, _ = old_checkout
+    local = old / "docs/reports/D114-coin-result.json"
+    local.write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit, match="already judged"):
+        tool.refuse_published(TINY_COIN)
+    local.unlink()
+    tool.refuse_published(TINY_COIN)
+    origin.rename(origin.with_name("moved.git"))
+    with pytest.raises(SystemExit, match="could not be refreshed"):
+        tool.refuse_published(TINY_COIN)

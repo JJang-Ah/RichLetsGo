@@ -65,6 +65,16 @@ class Evidence:
     def touches_halt(self, contract: ContractId, start: int, end: int) -> bool:
         return any(a < end and start < b for a, b in self.halts.get(contract, []))
 
+    def tradable[T](self, contract: ContractId, bars: dict[int, T]) -> dict[int, T]:
+        """Five-minute bars usable for signals and fills.
+
+        The exchange may serve bars during an announced halt. They stay in the raw data, but a bar
+        that a halt touches, even partly, is treated like an absent one by the strategy.
+        """
+        if contract not in self.halts:
+            return bars
+        return {t: b for t, b in bars.items() if not self.touches_halt(contract, t, t + FIVE)}
+
 
 def load_evidence(path: Path, market: Market) -> Evidence:
     return parse_evidence(json.loads(path.read_text(encoding="utf-8")), market)

@@ -2,6 +2,8 @@
 
 register  freezes the database and writes the registration file for its own pull request.
 run       needs that file merged into origin/main; refuses a second run, also after a failure.
+
+Both first fetch origin/main and stop when it cannot be fetched or already holds an outcome.
 """
 
 import argparse
@@ -41,6 +43,21 @@ def code_objects() -> dict[str, str]:
     }
 
 
+def refuse_published(market: Market) -> None:
+    """Fetch origin/main now: a result merged there also stops an older, still merged checkout."""
+    git = ["git", "-C", str(ROOT)]
+    fetch = [*git, "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"]
+    if subprocess.run(fetch).returncode:
+        raise SystemExit("origin/main could not be refreshed; nothing was opened")
+    listed = subprocess.check_output(
+        [*git, "ls-tree", "--name-only", "refs/remotes/origin/main", "docs/reports/"], text=True
+    )
+    published = {Path(line).name for line in listed.splitlines()}
+    published |= {p.name for p in REPORTS.glob("D114-*")}
+    if found := published & set(device.outcome_names(market)):
+        raise SystemExit(f"{sorted(found)[0]} is published; the market was already judged")
+
+
 def prepare(
     store: Store, evidence_path: Path, calendar: dict[str, Any], d98: Any
 ) -> tuple[study.Inputs, dict[str, Any]]:
@@ -74,9 +91,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.single_run != (args.step == "run"):
         parser.error("run needs --single-run, register does not take it")
-    commit = require_merged(ROOT)
-    verify_rules(ROOT)
     market = MARKETS[args.market]
+    verify_rules(ROOT)
+    refuse_published(market)
+    commit = require_merged(ROOT)
     directory, _ = load_settings(args.config)
     calendar = read("D103-sessions.json")
     env, code = device.environment(calendar), code_objects()
@@ -120,8 +138,6 @@ def run(
 ) -> None:
     if device.start_record(directory, market).exists():
         raise SystemExit("the single run already started; it is never repeated")
-    if (REPORTS / f"D114-{market.name}-result.json").exists():
-        raise SystemExit("a published result exists; the market was already judged")
     registered = json.loads(blob(f"docs/reports/{device.registration_name(market)}"))
     device.check_static(registered, market, code, env)
     path = directory / f"d114-{market.name}.sqlite"

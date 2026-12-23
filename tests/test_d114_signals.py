@@ -190,7 +190,13 @@ def test_scan_agrees_with_a_naive_reading_on_random_coin_days(seed):
         gap = W + 9 * HOUR + 7 * FIVE
         halts = [{"symbol": A.symbol, "launch": LAUNCH, "notice": "n", "start": gap}]
         halts[0]["end"] = gap + 11 * FIVE
+        served = bars
         bars = {t: b for t, b in bars.items() if not gap <= t < gap + 11 * FIVE}
+        # Bars served during the halt change nothing.
+        proof = evidence(TINY, halts=halts)
+        assert scanned(served, TINY, days, [(0, W, 1)], proof) == scanned(
+            bars, TINY, days, [(0, W, 1)], proof
+        )
     result = scanned(bars, TINY, days, [(0, W, 1)], evidence(TINY, halts=halts))
     expected = naive(bars, days, [d for d in days if d.day >= W])
     assert expected and breakouts(result) == expected
@@ -250,17 +256,13 @@ def test_scan_agrees_with_a_naive_reading_on_regular_stock_sessions():
     feed.prices[A] = bars | noise
     span = market.segments[1].data
     weeks = [(1, epoch("2026-12-14"), 1), (1, epoch("2026-12-21"), 1)]
-    # Bars outside the collected sessions are declared absent instead of invented.
-    halts = [
-        {"symbol": A.symbol, "launch": LAUNCH, "notice": "n", "start": span[0], "end": span[1]}
-    ]
     result = scan(
         contract(),
         [span],
         weeks,
         lambda _: days,
         market,
-        evidence(market, halts=halts),
+        evidence(market),
         feed,
         spec(),
     )
@@ -365,6 +367,29 @@ def test_prices_that_leave_the_positive_range_are_refused():
 def test_entries_end_before_the_forced_exit(minute, reason):
     found = priced(signal(W + minute * 60_000, low="95"), bar("100"))
     assert getattr(found, "reason", None) == reason
+
+
+@pytest.mark.parametrize(
+    "start,end,reason",
+    [
+        (0, FIVE, "halted"),
+        (60_000, 120_000, "halted"),  # part of the entry bar
+        (-FIVE, 0, None),  # over exactly at the entry
+        (FIVE, 2 * FIVE, None),
+    ],
+)
+def test_a_bar_served_during_a_halt_is_no_entry(start, end, reason):
+    at = W + HOUR
+    halts = [
+        {"symbol": A.symbol, "launch": LAUNCH, "notice": "n", "start": at + start, "end": at + end}
+    ]
+    found = priced(signal(low="95"), bar("100"), proof=evidence(TINY, halts=halts))
+    assert getattr(found, "reason", None) == reason
+
+
+def test_a_bar_without_volume_is_an_ordinary_bar():
+    """The feed has no volume at all: only an announced halt can take a served bar away."""
+    assert isinstance(priced(signal(low="95"), bar("100")), Order)
 
 
 def test_a_missing_entry_bar_is_not_replaced_by_the_next_one():
@@ -473,6 +498,81 @@ def change(published, effective, interval, first):
 def test_expected_settlements_use_only_what_was_known(past, changes, at, expected):
     found = expected_settlements(hours(*past), changes, W + at * HOUR, FLAT)
     assert found == (None if expected is None else tuple(hours(*expected)))
+
+
+HOURLY = change(-1, 0, 1, 0)
+
+
+@pytest.mark.parametrize(
+    "past,changes,halts,at,expected",
+    [
+        # Codex's example: the 01:00 settlement was halted, so 00 to 02 is no two-hour interval.
+        ((0, 2), (HOURLY,), ((1, 1.1),), 2.1, (3, 4, 5, 6)),
+        ((0, 2, 3), (HOURLY,), ((1, 1.1),), 3.1, (4, 5, 6)),
+        # Several settlements in a row, and one after a normal pair.
+        ((0, 1, 4), (HOURLY,), ((2, 3.5),), 4.1, (5, 6)),
+        # A halt between two settlements that skipped none leaves the pair valid.
+        ((0, 1), (HOURLY,), ((0.2, 0.8),), 1.1, (2, 3, 4, 5, 6)),
+        # Not announced yet: the interval really seen, two hours, is used from its first pair on.
+        ((0, 1, 3), (HOURLY, change(5, 1, 2, 3)), (), 3.1, (5,)),
+        # ... and a halted settlement of that interval does not lengthen it either.
+        ((0, 1, 2, 4, 8), (HOURLY,), ((6, 6.1),), 8.1, (10, 12)),
+        # The same without any announcement.
+        ((0, 1, 2, 4), (), ((3, 3.1),), 4.1, (5, 6)),
+        ((0, 1, 2, 4), (), (), 4.1, (6,)),
+        # A halt over a settlement that did happen skipped nothing.
+        ((0, 1, 3), (HOURLY,), ((2.5, 3.5),), 3.6, (5,)),
+        ((0, 2), (), ((2, 2.1),), 2.2, (4, 6)),
+        # Nothing before the halted gap shows an interval.
+        ((0, 2), (), ((1, 1.1),), 2.1, None),
+        # Published at the signal itself is too late; one minute earlier is not.
+        ((-8, 0), (change(1, 2, 1, 2),), (), 1, ()),
+        ((-8, 0), (change(59 / 60, 2, 1, 2),), (), 1, (2, 3, 4, 5, 6)),
+    ],
+)
+def test_a_settlement_skipped_by_a_halt_is_no_new_interval(past, changes, halts, at, expected):
+    until = W + (6 if at < 7 else 12) * HOUR
+    spans = [tuple(int(W + v * HOUR) for v in span) for span in halts]
+    found = expected_settlements(hours(*past), changes, int(W + at * HOUR), until, spans)
+    assert found == (None if expected is None else tuple(hours(*expected)))
+
+
+def test_budget_looks_behind_a_halted_gap_for_the_interval():
+    history = [(t, D("0.0001")) for t in hours(0, 1, 2, 4)]
+    at, until = W + 4 * HOUR + FIVE, W + 6 * HOUR
+    halt = [(W + 3 * HOUR, W + 3 * HOUR + FIVE)]
+    due = tuple(hours(5, 6))
+    assert funding_budget(history, (), 1, D(100), at, until, halt) == (D("0.01"), due)
+    assert funding_budget(history, (), 1, D(100), at, until) == (D("0.01"), due[1:])
+
+
+@pytest.mark.parametrize(
+    "rate,accepted_with,accepted_without",
+    # D = 1.01 leaves 0.093 for funding: four settlements of 0.02325 fill it exactly.
+    [("0.0002325", True, True), ("0.0002326", False, True)],
+)
+def test_the_skipped_settlement_decides_at_the_thirty_percent_boundary(
+    rate, accepted_with, accepted_without
+):
+    at = W + 19 * HOUR + FIVE
+    feed = Memory()
+    feed.settled[A, 0] = [(W + h * HOUR, D(rate)) for h in (17, 19, 20, 21, 22, 23)]
+    # Later rates never reach the budget.
+    feed.settled[A, 0][2:] = [(t, D(1)) for t, _ in feed.settled[A, 0][2:]]
+    notice = {"symbol": A.symbol, "launch": LAUNCH, "notice": "n"}
+    halt = notice | {"start": W + 18 * HOUR, "end": W + 18 * HOUR + FIVE}
+    hourly = notice | {
+        "published": W,
+        "effective": W + 17 * HOUR,
+        "interval": HOUR,
+        "first": W + 17 * HOUR,
+    }
+    for halts, count, accepted in (([halt], 4, accepted_with), ([], 2, accepted_without)):
+        proof = evidence(TINY, halts=halts, funding_changes=[hourly])
+        found = priced(signal(at), bar("100"), feed, proof)
+        placed = found if isinstance(found, Order) else found.order
+        assert len(placed.due) == count and isinstance(found, Order) is accepted
+        assert placed.funding_unit == 100 * D(rate)
 
 
 def test_settlement_at_the_forced_exit_is_counted():

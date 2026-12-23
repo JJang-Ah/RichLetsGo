@@ -159,6 +159,11 @@ def start_record(directory: Path, market: Market) -> Path:
     return directory / f"D114-{market.name}-run.json"
 
 
+def outcome_names(market: Market) -> tuple[str, ...]:
+    """Any of these published in docs/reports means the only run of this market is used up."""
+    return tuple(f"D114-{market.name}-{name}.json" for name in ("run", "result", "failure"))
+
+
 def run_once(
     directory: Path,
     market: Market,

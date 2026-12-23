@@ -5,8 +5,10 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from . import account, gate1
 from . import bundle as metadata
+from . import gate1
+from .account import Result, simulate
+from .account import judge as judge_account
 from .collect import signal_spans
 from .contracts import Contract, ContractId
 from .d98 import D98Source
@@ -101,7 +103,7 @@ class Outcome:
     scans: dict[ContractId, Scan] = field(default_factory=dict)
     followed: dict[ContractId, gate1.Followed] = field(default_factory=dict)
     gate1: dict[str, Any] = field(default_factory=dict)
-    account: account.Result | None = None
+    account: Result | None = None
     gate2: dict[str, Any] | None = None
     gate2_reason: str | None = None
 
@@ -203,7 +205,7 @@ def run(inputs: Inputs, progress: Progress = lambda _: None) -> Outcome:
             inputs.specs[contract_id],
         )
         result.scans[contract_id] = found
-        result.followed[contract_id] = gate1.follow(found.orders, inputs.feed)
+        result.followed[contract_id] = gate1.follow(found.orders, inputs.feed, inputs.evidence)
         progress(f"signals {number}/{len(weeks)}")
     trades = [t for f in result.followed.values() for t in f.trades]
     unresolved = sum(len(f.unresolved) for f in result.followed.values())
@@ -220,11 +222,11 @@ def run(inputs: Inputs, progress: Progress = lambda _: None) -> Outcome:
     )
     progress("account")
     try:
-        result.account = account.simulate(
-            market, inputs.calendar, orders, inputs.specs, inputs.feed
+        result.account = simulate(
+            market, inputs.calendar, orders, inputs.specs, inputs.feed, inputs.evidence
         )
     except InputError as exc:
         result.gate2_reason = str(exc)
         return result
-    result.gate2 = account.judge(market, result.account)
+    result.gate2 = judge_account(market, result.account)
     return result

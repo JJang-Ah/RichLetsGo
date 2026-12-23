@@ -7,7 +7,7 @@ from decimal import localcontext
 from pathlib import Path
 
 import pytest
-from d114_fixtures import stock
+from d114_fixtures import evidence, stock
 from d114_strategy_fixtures import (
     LAUNCH,
     TINY,
@@ -28,7 +28,7 @@ from d114_strategy_fixtures import (
 
 from richletsgo.research.d114 import account, gate1
 from richletsgo.research.d114.contracts import Contract, ContractId
-from richletsgo.research.d114.gate1 import Trade, follow, judge
+from richletsgo.research.d114.gate1 import Trade, judge
 from richletsgo.research.d114.model import CONTEXT, Exit, exit_at_open, exit_in_bar
 from richletsgo.research.d114.rules import (
     DAY,
@@ -249,6 +249,19 @@ def feed_with(**prices):
     return feed
 
 
+def halted(*spans, name="A"):
+    """Evidence of announced halts, each [start, end)."""
+    rows = [
+        {"symbol": f"SYN{name}USDT", "launch": LAUNCH, "notice": "n", "start": a, "end": b}
+        for a, b in spans
+    ]
+    return evidence(TINY, halts=rows)
+
+
+def follow(orders, feed, proof=None):
+    return gate1.follow(orders, feed, proof or halted())
+
+
 def test_unit_result_counts_price_costs_and_funding_once():
     feed = feed_with(A={AT + HOUR: bar(100, high=104)})
     feed.settled[A, 0] = [
@@ -388,13 +401,13 @@ def test_first_five_entries_a_day_are_only_reported():
 # --- gate 2 ----------------------------------------------------------------------------------
 
 
-def simulate(orders, feed, market=TINY, specs=None, days=None):
+def simulate(orders, feed, market=TINY, specs=None, days=None, proof=None):
     calendars = days or [
         [session(i) for i in range((s.trade[1] - s.trade[0]) // DAY)] for s in market.segments
     ]
     ids = {o.signal.contract for o in orders}
     rules = {i: spec() for i in ids} | (specs or {})
-    return account.simulate(market, lambda i: calendars[i], orders, rules, feed)
+    return account.simulate(market, lambda i: calendars[i], orders, rules, feed, proof or halted())
 
 
 def test_registered_size_and_leverage_example():
@@ -671,6 +684,55 @@ def test_other_positions_without_a_price_leave_the_account_undecided():
     gap = {at + i * FIVE: None for i in range(4)}
     result = simulate([order()], feed_with(A=gap | {at + 4 * FIVE: bar(97)}))
     assert result.closed[0].exit == Exit(at + 4 * FIVE, D(97), "stop_gap")
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_bars_served_during_a_halt_neither_fill_nor_value_in_either_gate(side):
+    """The raw bar stays readable, but only the first open after the halt can close."""
+    start, end = AT + HOUR, AT + 2 * HOUR
+    entry = order(side=side, stop=str(100 - 2 * side))
+    wild = {t: bar(100 - 50 * side, high=500, low=1) for t in range(start, end, FIVE)}
+    proof = halted((start, end))
+    for resumed, reason in ((97, "stop_gap"), (100, None), (105, "target")):
+        price = D(100) + side * (resumed - 100)
+        feed = feed_with(A=wild | {end: bar(price)})
+        absent = feed_with(A=dict.fromkeys(wild) | {end: bar(price)})
+        assert feed.bars(A, start, end) == wild
+        unit = follow([entry], feed, proof)
+        book = simulate([entry], feed, proof=proof)
+        assert unit == follow([entry], absent) and book == simulate([entry], absent)
+        (trade,), (done,) = unit.trades, book.closed
+        if reason:
+            fill = price if reason == "stop_gap" else entry.target
+            assert trade.exit == done.exit == Exit(end, fill, reason)
+        else:
+            assert trade.exit == done.exit == Exit(FLAT, D(100), "time")
+        assert book.ended is None and book.overlaps == [] and book.drawdown < D("0.01")
+    # Without the announcement the same bars count.
+    assert follow([entry], feed).trades[0].exit.at == start
+
+
+@pytest.mark.parametrize("span", [(FLAT, FLAT + FIVE), (FLAT + 60_000, FLAT + 120_000)])
+def test_a_forced_exit_inside_a_halt_is_impossible_although_a_bar_is_served(span):
+    proof, feed = halted(span), feed_with(A={})
+    unit = follow([order()], feed, proof)
+    assert unit.trades == [] and len(unit.unresolved) == 1
+    with pytest.raises(account.Unresolved, match="forced exit"):
+        simulate([order()], feed, proof=proof)
+    # A halt that ends exactly at the forced exit leaves its open usable.
+    early = halted((FLAT - FIVE, FLAT))
+    assert follow([order()], feed, early).trades[0].exit.at == FLAT
+    assert simulate([order()], feed, proof=early).closed[0].exit.at == FLAT
+
+
+def test_no_position_is_closed_at_a_halted_bar_when_the_account_ends():
+    at = AT + HOUR
+    with pytest.raises(account.Unresolved, match="SYNBUSDT"):
+        simulate(
+            [order(), order(B)],
+            feed_with(A={at: bar(1)}, B={}),
+            proof=halted((at, at + FIVE), name="B"),
+        )
 
 
 def synthetic_account(value, *, start=None, peak=None):

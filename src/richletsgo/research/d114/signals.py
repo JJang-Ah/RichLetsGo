@@ -121,6 +121,7 @@ def scan(
                 judged = week is not None and trade[0] <= session.day < trade[1]
                 bars = feed.bars(contract.id, max(session.start, start), min(session.end, end))
                 _check_absent(contract, session, (start, end), bars, evidence)
+                bars = evidence.tradable(contract.id, bars)
                 if judged:
                     windows.refresh()
                 for signal in _session(
@@ -257,7 +258,7 @@ def price_order(
     side, at = signal.side, signal.at
     if at >= signal.session.flat:
         return Reject(signal, "late")
-    if entry is None:
+    if entry is None or evidence.touches_halt(contract.id, at, at + FIVE):
         return Reject(signal, "halted")
     price, step = entry[0], spec.tick(signal.reference)
     stop = down(signal.low, step) - step if side > 0 else up(signal.high, step) + step
@@ -283,7 +284,13 @@ def price_order(
         evidence.funding_changes.get(contract.id, []), market.segments, signal.segment
     )
     funding = funding_budget(
-        feed.funding(contract.id, signal.segment), changes, side, price, at, signal.session.flat
+        feed.funding(contract.id, signal.segment),
+        changes,
+        side,
+        price,
+        at,
+        signal.session.flat,
+        evidence.halts.get(contract.id, []),
     )
     if funding is None:
         return Reject(signal, "funding_unproven")
