@@ -1,0 +1,53 @@
+"""Random configurations -> per-day pnl, trades and wins. argv: dir part parts total"""
+import sys,numpy as np
+DIR=sys.argv[1] if len(sys.argv)>1 else ''; np.seterr(all='ignore')
+SY=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; TP=(.003,.005,.0075,.01,.015,.02,.03); SL=(.005,.01,.015,.02,.03,.05); IN=.00075;OUT_TP=.0002;OUT=.00075
+def configs(total,seed=117):
+    g=np.random.default_rng(seed); C=[]; pick=lambda a:a[int(g.integers(len(a)))]
+    while len(C)<total:
+        s=pick(['rsi2','rsi14','bb','vwap','don20','don55','ema','spk','spkmom']); tf=pick([5,15,60]) if s!='vwap' else 5
+        k=dict(rsi2=(2,5,10,20),rsi14=(20,25,30,35),bb=(1.5,2,2.5,3),vwap=(.5,.75,1,1.5),spk=(2,3,4,6),spkmom=(2,3,4,6)).get(s,(0,))
+        c=(s,tf,pick(k),pick(['none','with200h','against200h','with1d','against1d']),pick(['all','0-8','8-16','13-21','16-24']),pick(['all','low','high']),pick(['both','long','short']),pick(TP),pick(SL),pick([24,96,288]))
+        C.append(c)
+    return C
+def load(s): z=np.load(f'{DIR}/{s}.npz'); return {k:z[k] for k in z.files}
+def signal(F,c):
+    s,tf,k,tr,hr,vo,di=c[:7]
+    x=F['vwap'] if s=='vwap' else F[('spk' if s=='spkmom' else s)+f'_{tf}']
+    if s in('rsi2','rsi14'): e=np.where(x<k,1,np.where(x>100-k,-1,0))
+    elif s in('bb','vwap','spk'): e=np.where(x<-k,1,np.where(x>k,-1,0))
+    elif s=='spkmom': e=np.where(x>k,1,np.where(x<-k,-1,0))
+    else: e=np.nan_to_num(x).astype(int)
+    if tr!='none': t=F['t200h' if '200h' in tr else 't1d']; e=np.where(e*t==(1 if tr[0]=='w' else -1),e,0)
+    if hr!='all': a,b=map(int,hr.split('-')); m=(np.arange(len(e))%288)//12; e=np.where((m>=a)&(m<b),e,0)
+    if vo!='all': e=np.where((F['volr']<1) if vo=='low' else (F['volr']>=1),e,0)
+    if di!='both': e=np.where(e==(1 if di=='long' else -1),e,0)
+    e[:288*10]=0; return e[:-1]
+def sparse(F,c):
+    s,tf,k,tr,hr,vo,di=c[:7]; K=F.setdefault('_c',{}); key=(s,tf,k)
+    if key not in K:
+        e=signal(F,(s,tf,k,'none','all','all','both')); i=np.flatnonzero(e); K[key]=(i,e[i].astype(np.int8))
+    i,g=K[key]; ok=np.ones(len(i),bool)
+    if tr!='none': ok&=g*F['t200h' if '200h' in tr else 't1d'][i]==(1 if tr[0]=='w' else -1)
+    if hr!='all': a,b=map(int,hr.split('-')); m=(i%288)//12; ok&=(m>=a)&(m<b)
+    if vo!='all': ok&=(F['volr'][i]<1) if vo=='low' else (F['volr'][i]>=1)
+    if di!='both': ok&=g==(1 if di=='long' else -1)
+    return i[ok],g[ok]
+def trades(F,eg,c):
+    tp,sl,H=c[7:]; LV=[round(float(x),6) for x in F['LV']]; a=LV.index(round(tp,6)); b=LV.index(round(sl,6)); i,g=eg; q=i+1+H<len(F['o']); i=i[q]; g=g[q]
+    if not len(i): return i,i,np.zeros(0)
+    L=g>0; tt=np.where(L,F['up'][a][i],F['dn'][a][i]).astype(int); ts=np.where(L,F['dn'][b][i],F['up'][b][i]).astype(int)
+    win=(tt<ts)&(tt<H); los=(ts<=tt)&(ts<H); x=np.where(win,tt,np.where(los,ts,H)); E=F['E'][i]; Z=F['o'][i+1+H]; d=np.where(L,1,-1)
+    r=np.where(win,tp-IN-OUT_TP,np.where(los,-sl-IN-OUT,d*(Z/E-1)-IN-OUT))
+    il=i.tolist(); xl=(i+1+x).tolist(); keep=[]; free=-1
+    for j in range(len(il)):
+        if il[j]>=free: keep.append(j); free=xl[j]
+    k=np.array(keep); return i[k],np.array(xl)[k],r[k]
+if __name__=='__main__':
+    part,parts,total=map(int,sys.argv[2:5]); OUTN=sys.argv[5] if len(sys.argv)>5 else 'fit'
+    C=configs(total)[part::parts]; FS=[load(s) for s in SY]; nd=len(FS[0]['o'])//288; P=np.zeros((len(C),nd),np.float32);T=np.zeros((len(C),nd),np.uint8);W=T.copy()
+    for q,c in enumerate(C):
+        for F in FS:
+            i,x,r=trades(F,sparse(F,c),c)
+            if len(i): d=np.minimum(x//288,nd-1); P[q]+=np.bincount(d,r/4,nd)[:nd]; T[q]+=np.bincount(d,minlength=nd)[:nd].astype(np.uint8); W[q]+=np.bincount(d[r>0],minlength=nd)[:nd].astype(np.uint8)
+    np.savez(f'{DIR}/{OUTN}{part}.npz',P=P,T=T,W=W); print(part,len(C),flush=True)

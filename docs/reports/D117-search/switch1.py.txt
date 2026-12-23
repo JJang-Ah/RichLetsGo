@@ -1,0 +1,17 @@
+import numpy as np; from pick import day,mdd
+SY=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; S={w:[np.load(f'climb_real_{w}_{s}.npz') for s in SY] for w in('y22','y23')}
+X=np.array([np.mean([z['p'] for z in S[w]],0) for w in S]); T=np.array([np.sum([z['T'] for z in S[w]],0) for w in S]); W=np.array([np.sum([z['W'] for z in S[w]],0) for w in S])
+E=[day(f'{y}-{m:02d}-01') for y in(2024,2025,2026) for m in range(1,13)]+[1815]
+def show(nm,pick):
+    x=[];t=w=0;up=0
+    for a,b,k in zip(E[:-1],E[1:],pick):
+        q=X[k,a:b] if k>=0 else np.zeros(b-a); x.append(q); up+=q.sum()>0
+        if k>=0: t+=T[k,a:b].sum(); w+=W[k,a:b].sum()
+    x=np.concatenate(x); f=lambda L:(np.prod(np.maximum(1+L*x,0))-1)*100
+    print(f'{nm:34} win {100*w/max(t,1):5.1f}% day1x {x.mean()*100:7.3f}% total1x {f(1):7.1f}% mdd1x {mdd(x)*100:5.1f}% total10x {f(10):10.1f}% mdd10x {mdd(10*x)*100:5.1f}% up months {up}/{len(E)-1} resting {sum(k<0 for k in pick)}')
+for j,(w,(a,b)) in enumerate(dict(y22=(0,365),y23=(365,730)).items()): x=X[j,a:b]; print(w,'own year: win',round(100*W[j,a:b].sum()/T[j,a:b].sum(),1),'total10x',round((np.prod(1+10*x)-1)*100,1),'other fitted year 10x',round((np.prod(np.maximum(1+10*X[j,365-a:730-a],0))-1)*100,1))
+n=len(E)-1; show('2022 strategy only',[0]*n); show('2023 strategy only',[1]*n)
+for d in(30,90):
+    R=[X[:,a-d:a].sum(1) for a in E[:-1]]; show(f'switch: best of last {d}d',[int(r.argmax()) for r in R]); show(f'switch or rest: last {d}d',[int(r.argmax()) if r.max()>0 else -1 for r in R])
+O=[X[:,a:b].sum(1) for a,b in zip(E[:-1],E[1:])]; show('IMPOSSIBLE: knows the month ahead',[int(r.argmax()) for r in O]); show('worst choice every month',[int(r.argmin()) for r in O])
+same=np.mean([int(X[:,a-30:a].sum(1).argmax())==int(o.argmax()) for a,o in zip(E[:-1],O)]); print('last-30-day winner is also next month winner:',round(same*100,1),'% of months')

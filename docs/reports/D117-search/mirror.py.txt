@@ -1,0 +1,30 @@
+"""Flip long and short on exactly the same trades (same entry and exit times). Ties inside one bar favour the flipped side."""
+import json,numpy as np,fitfast as f; from pick import load,choose,day,mdd,C
+f.DIR='real'; SY=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; FS={s:f.load(s) for s in SY}; nd=1816
+def flip(r,tp,sl):
+    w=np.isclose(r,tp-.00095,atol=1e-9); l=np.isclose(r,-sl-.0015,atol=1e-9); g=np.where(w,tp,np.where(l,-sl,r+.0015)); return np.where(w,-tp-.0015,np.where(l,sl-.00095,-g-.0015)),g
+def show(nm,x,n,w=None):
+    for L in (1,10): e=np.cumprod(np.maximum(1+L*x,0)); print(f'  {nm:26} {L:2}x day {x.mean()*L*100:7.3f}% total {(e[-1]-1)*100:8.1f}% mdd {mdd(L*x)*100:5.1f}%'+(f' win {w*100:.1f}% trades {n}' if w is not None else ''))
+R=[json.loads(l) for l in open('climb.txt') if l.startswith('{')]
+P=np.zeros((3,nd)); G=[];A=[];M=[]
+for q in R:
+    if (q['dir'],q['win'])!=('real','dev'): continue
+    c=q['cfg']; F=FS[q['coin']]; t=(c['s'],c['tf'],c['k'],c['tr'],'all',c['vo'],c['di'],c['tp'],c['sl'],c['H']); i,e=f.sparse(F,t); m=np.isin((i%288)//12,c['hr'])&np.isin((i//288)%7,c['wd']); i,x,r=f.trades(F,(i[m],e[m]),t); d=np.minimum(x//288,nd-1); z,g=flip(r,c['tp'],c['sl'])
+    P[0]+=np.bincount(d,r/4,nd); P[1]+=np.bincount(d,z/4,nd); P[2]+=np.bincount(d,g/4,nd); u=(d>=1096)&(d<1815); A.append(r[u]);M.append(z[u]);G.append(g[u])
+A,M,G=map(np.concatenate,(A,M,G)); print('heavy fit 2022-24, used in 2025-26'); show('original',P[0,1096:1815],len(A),(A>0).mean()); show('flipped',P[1,1096:1815],len(M),(M>0).mean())
+print(f'  per trade: original before cost {G.mean()*100:.3f}% after {A.mean()*100:.3f}% | flipped before cost {-G.mean()*100:.3f}% after {M.mean()*100:.3f}%'); show('original, no costs',P[2,1096:1815],0); print('heavy fit: flipped in 2022-24'); show('flipped',P[1,:1096],0)
+PP,T,W=load('real'); ed=[day(f'{y}-{m:02d}-01') for y in(2024,2025,2026) for m in(1,4,7,10)]+[1815]; cache={}
+def conf(k):
+    if k not in cache:
+        o=np.zeros((2,nd)); c=C[k]
+        for F in FS.values():
+            i,x,r=f.trades(F,f.sparse(F,c),c)
+            if len(i): d=np.minimum(x//288,nd-1); o[0]+=np.bincount(d,r/4,nd); o[1]+=np.bincount(d,flip(r,c[7],c[8])[0]/4,nd)
+        cache[k]=o
+    return cache[k]
+print('refit every quarter 2024-2026')
+for months,n0 in((12,365),(24,730)):
+    X=[np.zeros((2,0))]
+    for a,b in zip(ed[:-1],ed[1:]):
+        k,_,_,s=choose(PP,T,W,a-n0,a); X.append(np.mean([conf(i)[:,a:b] for i in k],0) if k and s[k[0]]>0 else np.zeros((2,b-a)))
+    X=np.concatenate(X,1); show(f'{months}m bundle original',X[0],0); show(f'{months}m bundle flipped',X[1],0)

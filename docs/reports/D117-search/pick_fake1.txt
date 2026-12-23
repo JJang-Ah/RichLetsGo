@@ -1,0 +1,21 @@
+[fake1] full: win>=70% configs 3707, profitable 1
+   single FIT 1x {'day': 0.004, 'win': 71.4, 'trades_day': 0.59, 'sharpe': 0.23, 'mdd': 8.6, 'total': 6.5, 'up_days': 22.9, 'ge1': 0.1, 'lev': 1.0}
+   single FIT lev {'day': 0.009, 'win': 71.4, 'trades_day': 0.59, 'sharpe': 0.23, 'mdd': 20.0, 'total': 12.1, 'up_days': 22.9, 'ge1': 6.8, 'lev': 2.31}
+   bundle FIT 1x {'day': -0.001, 'win': 78.2, 'trades_day': 0.75, 'sharpe': -0.17, 'mdd': 12.2, 'total': -2.6, 'up_days': 56.9, 'ge1': 0.0, 'lev': 1.0}
+   bundle FIT lev {'day': -0.002, 'win': 78.2, 'trades_day': 0.75, 'sharpe': -0.17, 'mdd': 20.0, 'total': -4.7, 'up_days': 56.9, 'ge1': 0.0, 'lev': 1.71}
+   top [('spk', 60, 2, 'against200h', '8-16', 'all', 'short', 0.01, 0.03, 96), ('don20', 60, 0, 'with200h', '13-21', 'high', 'long', 0.0075, 0.05, 288), ('don20', 15, 0, 'against200h', '8-16', 'low', 'long', 0.01, 0.05, 288)]
+[fake1] dev->2025-26: win>=70% configs 3694, profitable 38
+   single FIT 1x {'day': 0.012, 'win': 92.1, 'trades_day': 0.87, 'sharpe': 0.77, 'mdd': 7.3, 'total': 13.9, 'up_days': 45.7, 'ge1': 0.0, 'lev': 1.0}
+   single FIT lev {'day': 0.035, 'win': 92.1, 'trades_day': 0.87, 'sharpe': 0.77, 'mdd': 20.0, 'total': 41.2, 'up_days': 45.7, 'ge1': 3.0, 'lev': 2.87}
+   single NEXT 1x {'day': -0.024, 'win': 88.9, 'trades_day': 0.93, 'sharpe': -1.2, 'mdd': 20.6, 'total': -16.3, 'up_days': 44.5, 'ge1': 0.0, 'lev': 1.0}
+   single NEXT lev {'day': -0.069, 'win': 88.9, 'trades_day': 0.93, 'sharpe': -1.2, 'mdd': 49.6, 'total': -41.7, 'up_days': 44.5, 'ge1': 2.2, 'lev': 2.87}
+   bundle FIT 1x {'day': 0.012, 'win': 77.8, 'trades_day': 0.8, 'sharpe': 1.18, 'mdd': 4.3, 'total': 14.2, 'up_days': 60.8, 'ge1': 0.0, 'lev': 1.0}
+   bundle FIT lev {'day': 0.058, 'win': 77.8, 'trades_day': 0.8, 'sharpe': 1.18, 'mdd': 20.0, 'total': 79.5, 'up_days': 60.8, 'ge1': 10.9, 'lev': 4.7}
+   bundle NEXT 1x {'day': -0.042, 'win': 71.4, 'trades_day': 0.84, 'sharpe': -3.49, 'mdd': 26.6, 'total': -26.2, 'up_days': 51.9, 'ge1': 0.0, 'lev': 1.0}
+   bundle NEXT lev {'day': -0.197, 'win': 71.4, 'trades_day': 0.84, 'sharpe': -3.49, 'mdd': 77.4, 'total': -76.7, 'up_days': 51.9, 'ge1': 6.1, 'lev': 4.7}
+   top [('bb', 15, 3, 'against1d', '16-24', 'all', 'both', 0.005, 0.05, 288), ('bb', 15, 1.5, 'with1d', '16-24', 'all', 'long', 0.015, 0.05, 288), ('vwap', 5, 1, 'against1d', '13-21', 'high', 'both', 0.0075, 0.02, 288)]
+[fake1] walk 12m single {'promised_day': 0.242, 'actual_day': -0.119, 'actual_day1x': -0.024, 'win': 69.9, 'sharpe': -0.95, 'mdd': 80.8, 'total': -80.1, 'up_quarters': '6/12', 'ge1': 18.2}
+[fake1] walk 12m bundle {'promised_day': 0.347, 'actual_day': -0.242, 'actual_day1x': -0.026, 'win': 73.2, 'sharpe': -2.13, 'mdd': 94.8, 'total': -94.4, 'up_quarters': '1/12', 'ge1': 23.7}
+[fake1] walk 24m single {'promised_day': 0.067, 'actual_day': -0.067, 'actual_day1x': -0.022, 'win': 73.3, 'sharpe': -0.98, 'mdd': 58.8, 'total': -56.0, 'up_quarters': '4/12', 'ge1': 8.4}
+[fake1] walk 24m bundle {'promised_day': 0.131, 'actual_day': -0.275, 'actual_day1x': -0.035, 'win': 73.7, 'sharpe': -3.13, 'mdd': 95.7, 'total': -95.7, 'up_quarters': '1/12', 'ge1': 15.9}
+  all win>=70% configs: fit-period day mean -0.1053 next -0.1119 | profitable in fit 38 of which also next 1

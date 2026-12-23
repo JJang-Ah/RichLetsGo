@@ -1,0 +1,8 @@
+[fake1] 1 per state   fitted day1x 0.049% actual day1x  -0.037% win  73.3% total1x   -33.7% mdd1x  35.1% total10x    -99.1% rest days 0/1085 state days [221, 378, 155, 331]
+[fake1] 10 per state  fitted day1x 0.046% actual day1x  -0.036% win  72.9% total1x   -32.6% mdd1x  33.7% total10x    -98.5% rest days 0/1085 state days [221, 378, 155, 331]
+[fake2] 1 per state   fitted day1x 0.101% actual day1x   0.011% win  76.1% total1x     9.9% mdd1x  30.2% total10x    -87.7% rest days 0/1085 state days [243, 245, 331, 266]
+[fake2] 10 per state  fitted day1x 0.060% actual day1x  -0.011% win  75.0% total1x   -11.4% mdd1x  14.5% total10x    -79.8% rest days 0/1085 state days [243, 245, 331, 266]
+[fake3] 1 per state   fitted day1x 0.066% actual day1x  -0.024% win  73.3% total1x   -24.6% mdd1x  30.4% total10x    -99.0% rest days 24/1085 state days [349, 269, 260, 207]
+[fake3] 10 per state  fitted day1x 0.059% actual day1x  -0.029% win  73.0% total1x   -27.4% mdd1x  28.3% total10x    -97.3% rest days 24/1085 state days [349, 269, 260, 207]
+[real] 1 per state   fitted day1x 0.048% actual day1x   0.005% win  75.7% total1x     5.0% mdd1x  10.7% total10x    -36.6% rest days 47/1085 state days [305, 200, 410, 170]
+[real] 10 per state  fitted day1x 0.051% actual day1x  -0.007% win  76.6% total1x    -7.1% mdd1x   8.9% total10x    -58.7% rest days 47/1085 state days [305, 200, 410, 170]
