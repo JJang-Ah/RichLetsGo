@@ -1,0 +1,11 @@
+y22 own year: win 99.8 total10x 4962.5 other fitted year 10x -63.1
+y23 own year: win 99.3 total10x 1863.3 other fitted year 10x -92.0
+2022 strategy only                 win  90.6% day1x  -0.041% total1x   -36.6% mdd1x  38.3% total10x      -99.5% mdd10x  99.6% up months 15/36 resting 0
+2023 strategy only                 win  90.5% day1x  -0.050% total1x   -42.5% mdd1x  43.2% total10x      -99.8% mdd10x  99.9% up months 5/36 resting 0
+switch: best of last 30d           win  90.0% day1x  -0.053% total1x   -44.3% mdd1x  44.8% total10x      -99.9% mdd10x  99.9% up months 8/36 resting 0
+switch or rest: last 30d           win  88.6% day1x  -0.035% total1x   -32.2% mdd1x  32.3% total10x      -98.8% mdd10x  98.8% up months 4/36 resting 17
+switch: best of last 90d           win  89.8% day1x  -0.059% total1x   -48.0% mdd1x  48.8% total10x      -99.9% mdd10x 100.0% up months 8/36 resting 0
+switch or rest: last 90d           win  90.6% day1x  -0.019% total1x   -18.8% mdd1x  19.0% total10x      -91.2% mdd10x  91.4% up months 2/36 resting 24
+IMPOSSIBLE: knows the month ahead  win  93.3% day1x   0.003% total1x     3.3% mdd1x   7.3% total10x      -17.5% mdd10x  65.5% up months 19/36 resting 0
+worst choice every month           win  87.8% day1x  -0.095% total1x   -64.7% mdd1x  64.9% total10x     -100.0% mdd10x 100.0% up months 1/36 resting 0
+last-30-day winner is also next month winner: 41.7 % of months
