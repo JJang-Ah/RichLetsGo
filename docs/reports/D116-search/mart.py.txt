@@ -1,0 +1,25 @@
+"""Averaging-down (martingale) long bot on 1m bars. Resting limit orders fill on touch: generous to the bot. No funding."""
+import sys; from slib import *
+def sim(X,base,step=.01,mult=2.0,levels=6,tp=.01,start=0,stop=None):
+    """base: first order as a share of equity. returns daily equity list and the day of liquidation or None"""
+    O=X['o'];H=X['h'];L=X['l'];C=X['c']; E=1.0; q=0.0;cost=0.0;n=0;last=0.0;out=[]; N=len(C) if stop is None else stop
+    for i in range(start,N):
+        o=O[i];h=H[i];l=L[i]
+        if q==0: u=base*E; q=u/o; cost=u; E-=u*.00075; n=1; last=o; un=u
+        while n<=levels and l<=last*(1-step):
+            last*=1-step; un*=mult; q+=un/last; cost+=un; E-=un*.0002; n+=1
+        if E+q*l-cost<=.005*q*l: out.append(0.0); return out,(i-start)/1440
+        t=cost/q*(1+tp)
+        if h>=t: E+=q*t-cost-q*t*.0002; q=0.0;cost=0.0
+        if (i+1)%1440==0: out.append(E+(q*C[i]-cost if q else 0))
+    return out,None
+if __name__=='__main__':
+    s=sys.argv[1]; per=sys.argv[2]; X=bars(s,1,per,warm=0); X={k:X[k].tolist() for k in 'ohlc'}; days=len(X['c'])//1440
+    for base in (float(b) for b in sys.argv[3].split(',')):
+        res=[]
+        for a in range(0,days-364,30):
+            e,d=sim(X,base,start=a*1440,stop=(a+365)*1440); e=np.r_[1,e]; r=e[1:]/np.maximum(e[:-1],1e-9)-1
+            k=min(len(r),60); res.append((d,e[-1],float((r>0).mean()),float((r>=.01).mean()),float(r[r>-1].mean())))
+        D=[x[0] for x in res if x[0] is not None]
+        o=dict(name='martingale',params=dict(sym=s,base=base,full_exposure=round(base*127,2)),per=per,starts=len(res),ruined=len(D),median_days_to_ruin=round(float(np.median(D)),0) if D else None,up_days=round(np.mean([x[2] for x in res])*100,1),ge1_days=round(np.mean([x[3] for x in res])*100,1),mean_day_before_ruin=round(np.mean([x[4] for x in res])*100,3),median_final=round(float(np.median([x[1] for x in res])),3))
+        open(HERE+'/trials.jsonl','a').write(json.dumps(o)+'\n'); print(o,flush=True)

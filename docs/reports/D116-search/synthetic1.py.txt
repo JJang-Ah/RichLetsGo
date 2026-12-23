@@ -1,0 +1,16 @@
+import numpy as np,slib,time
+rng=np.random.default_rng(0); n=400*1440
+def make(r):
+    c=30000*np.exp(np.cumsum(r)); o=np.r_[30000,c[:-1]]; w=np.abs(rng.normal(0,3e-4,n)); return np.c_[o,np.maximum(o,c)*(1+w),np.minimum(o,c)*(1-w),c,rng.lognormal(10,1,n)]
+slib.P['dev']=(60,400); 
+for s in slib.SY: np.save(s+'.npy',make(rng.normal(0,8e-4,n)))
+from m1 import *; import m2
+t=time.time()
+for g in ('rsi','bollinger','vwap','ema','donchian','orb','spikefade','volume','hour'): f,tf,p=J[g][1]; combo(f,tf,'dev','rw '+g,p,log=False)
+for g in m2.G: f,tf,p=m2.G[g][1]; combo(f,tf,'dev','rw '+g,p,log=False)
+# planted: BTC 1m shock carries to alts one minute later
+b=rng.normal(0,8e-4,n); np.save('BTCUSDT.npy',make(b))
+for s in slib.SY[1:]: np.save(s+'.npy',make(rng.normal(0,8e-4,n)+.5*np.r_[0,0,b[:-2]]))
+combo(m2.lead(1,3,1),1,'dev','PLANT lead2',(3,1),log=False)
+# buy and hold identity
+B=bars('BTCUSDT',5,'dev'); d,tr,e=daily(B,np.ones(len(B['c']),np.int8),0.); o=B['o'][B['skip']:]; print('hold sum',d.sum(),'price sum',(np.diff(o)/o[:-1]).sum(),tr,e,len(d)); print('sec',time.time()-t)

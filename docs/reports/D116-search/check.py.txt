@@ -1,0 +1,6 @@
+import os; from m1 import *
+L=os.path.join(HERE,'CHECK.done'); assert not os.path.exists(L); open(L,'w').write('x')
+F=[('vwap',f_vwap(1),15,(1,)),('hour',f_hour(13,16),60,(13,16)),('spikefade',f_spike(4,3,-1),15,(4,3)),('vwap-ref',f_vwap(1.5),15,(1.5,))]; out={}
+for nm,f,tf,p in F:
+    o,D=combo(f,tf,'check',nm,p); d=D['taker']; out[nm]=o; m=np.array([d[i:i+30].sum() for i in range(0,len(d)-29,30)]); print('   2025',met(d[:365]),'2026',met(d[365:]),'30-day blocks up',int((m>0).sum()),'/',len(m))
+json.dump(out,open('check.json','w'),indent=1)
