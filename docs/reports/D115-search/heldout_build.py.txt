@@ -1,0 +1,15 @@
+"""Array file plus an input audit that prints counts only, never prices or returns."""
+import sqlite3,sys,numpy as np
+src,out=sys.argv[1:3]; H=3600000; s0=1635724800000; END=1797904800000; n=(END-s0)//H
+c=sqlite3.connect(src); D=c.execute('select symbol,a,b from done order by symbol').fetchall(); syms=[d[0] for d in D]; ix={s:i for i,s in enumerate(syms)}
+A={k:np.full((n,len(syms)),np.nan) for k in 'ohlcv'}; exp=miss=0; tail=[]; nofund=0
+for s,a,b in D:
+    r=np.array(c.execute('select start,cast(open as real),cast(high as real),cast(low as real),cast(close as real),cast(turnover as real) from bars_1h where symbol=? and start<?',(s,END)).fetchall()); exp+=(b-a)//H
+    nofund+=c.execute('select count(*) from funding where symbol=?',(s,)).fetchone()[0]==0
+    if not len(r): miss+=(b-a)//H; continue
+    i=((r[:,0]-s0)//H).astype(int); inner=int(i.max()-i.min()+1-len(i)); miss+=inner; tail.append((int((b-s0)//H)-1-int(i.max())))
+    for j,k in enumerate('ohlcv'): A[k][i,ix[s]]=r[:,j+1]
+F=np.array([(t,ix[s],float(x)) for s,t,x in c.execute('select symbol,time,rate from funding')])
+bad=int(sum(((A[k]<=0)&np.isfinite(A[k])).sum() for k in 'ohlc')+(A['h']<A['l']).sum())
+np.savez(out,syms=np.array(syms),s0=s0,F=F,**A)
+print(dict(contracts=len(syms),expected_hours=exp,missing_inside=miss,missing_pct=round(100*miss/exp,3),ended_over_24h_early=sum(t>24 for t in tail),no_funding=nofund,invalid_prices=bad,settlements=len(F)))
