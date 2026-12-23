@@ -96,6 +96,9 @@ def test_every_screen_renders_with_security_headers(path: str) -> None:
     client, *_ = make()
     r = client.get(path)
     assert r.status_code == 200
+    assert r.text.count("<h1>") == 1
+    assert r.text.count('aria-current="page"') == 1
+    assert r.text.count('data-field="pause"') == 1
     csp = r.headers["content-security-policy"]
     assert "frame-ancestors 'none'" in csp and "script-src 'self'" in csp
     assert "'unsafe-inline'" not in csp
@@ -191,6 +194,8 @@ def test_sample_source_cannot_enable_real_controls() -> None:
     client.cookies.set(COOKIE, login(client) or "")
     page = client.get("/control").text
     assert " disabled" in page
+    assert "Trader 미연결" in page
+    assert client.get("/api/overview").json()["trader"] == "미연결"
     r = client.post(
         "/control/pause", data={"csrf": csrf(client), "request_id": "sample"}, headers=ORIGIN
     )
@@ -350,7 +355,7 @@ def test_overview_lists_what_to_check_first() -> None:
     assert "먼저 확인할 것" in text
     assert "UNKNOWN 주문 1건" in text and 'href="/orders?status=unknown"' in text
     assert "거래소 손절이 보유 수량과 다른 포지션 1개" in text
-    assert '<h1 class="sr-only">개요</h1>' in text and 'href="#main"' in text
+    assert "<h1>개요</h1>" in text and 'href="#main"' in text
 
 
 def test_overview_all_clear_when_nothing_to_check() -> None:

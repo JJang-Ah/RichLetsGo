@@ -229,7 +229,7 @@ def create_app(
                 "today_pnl": fmt.signed(o.today_pnl),
                 "drawdown": fmt.pct(o.drawdown),
                 "last_closed_bar": fmt.kst(o.last_closed_bar),
-                "trader": "연결됨" if trader.connected() else "미연결",
+                "trader": "연결됨" if trader.connected() and not o.sample else "미연결",
             }
         )
 

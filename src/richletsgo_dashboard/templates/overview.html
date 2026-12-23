@@ -7,24 +7,25 @@
   </div>
   <div class="band-figures">
     <p class="equity">
-      <span class="figure-label">평가액</span>
+      <span class="figure-label">총 평가액</span>
       <span class="figure figure-xl" data-field="equity">{{ o.equity | money }}</span>
       <span class="unit">{% if o.equity is none %}Trader가 평가액을 저장하면 표시됩니다{% else %}USDT{% endif %}</span>
     </p>
     <dl class="sub-figures">
       <div>
-        <dt>오늘 손익 <span class="note">UTC 00:00부터</span></dt>
+        <dt>오늘 손익 (USDT) <span class="note">오전 9시부터</span></dt>
         <dd class="figure {{ '' if o.today_pnl is none else 'up' if o.today_pnl > 0 else 'down' if o.today_pnl < 0 else '' }}" data-field="today_pnl">{{ o.today_pnl | signed }}</dd>
       </div>
       <div>
-        <dt>낙폭 <span class="note">위험 기준 최고점 대비</span></dt>
+        <dt>낙폭 <span class="note">위험 기준 고점 대비</span></dt>
         <dd class="figure" data-field="drawdown">{{ o.drawdown | pct }}</dd>
       </div>
     </dl>
   </div>
-  {% if spark %}<a class="band-trace" href="/equity?range=7d" aria-label="평가액 차트 열기">{{ spark }}</a>{% endif %}
+  {% if spark %}<a class="band-trace" href="/equity?range=7d" aria-label="평가액 차트 열기"><span>최근 7일 평가액 <b aria-hidden="true">↗</b></span>{{ spark }}</a>{% endif %}
 </section>
 
+<div class="split">
 <section class="panel attention{{ ' has-items' if attention else '' }}" id="attention" aria-labelledby="attention-title" aria-live="polite">
   <h2 id="attention-title">먼저 확인할 것</h2>
   {% if attention %}
@@ -38,7 +39,6 @@
   {% endif %}
 </section>
 
-<div class="split">
   <section class="panel" id="limits">
     <h2>한도 사용률</h2>
     {% if not o.limits %}<p class="empty">Trader가 한도 사용률을 저장하면 여기에 표시됩니다.</p>{% endif %}
@@ -59,7 +59,7 @@
   </section>
 
   <section class="panel">
-    <h2>시스템</h2>
+    <h2>시스템 상태</h2>
     <dl class="facts">
       <div><dt>마지막 확정 봉</dt><dd class="figure" data-field="last_closed_bar">{{ o.last_closed_bar | kst }}</dd></div>
       <div><dt>마지막 체결</dt><dd class="figure">{{ o.last_fill | kst }}</dd></div>

@@ -9,27 +9,47 @@
 </head>
 <body class="env-{{ o.environment }}">
 <a class="skip" href="#main">본문으로 건너뛰기</a>
-<header class="top">
+<aside class="rail">
   <div class="brand">
+    <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="#4767ef"/>
+      <path d="M9 22v-4m7 4v-9m7 9V8" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>
+    RichLetsGo
+  </div>
+  {% set icons = {
+    "overview": "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    "positions": "M3 7h18v14H3zM9 7V3h6v4M3 12h18M10 12v2h4v-2",
+    "equity": "M3 3v17h18M6 14l5-6 4 3 6-7",
+    "orders": "M4 7h16l-4-4M20 17H4l4 4",
+    "logs": "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
+    "decisions": "M12 2q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10M19 2v5M16.5 4.5h5",
+    "control": "M3 7h4m6 0h8M3 17h9m6 0h3M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0"
+  } %}
+  <nav class="tabs" aria-label="화면">
+    {% for key, href, label in pages %}
+    <a href="{{ href }}"{% if key == page %} aria-current="page"{% endif %}>
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ icons[key] }}"/></svg>
+      {{ label }}
+    </a>
+    {% endfor %}
+  </nav>
+</aside>
+<header class="top">
+  <div class="identity">
     <span class="env-badge" title="거래 환경">{{ o.environment | upper }}</span>
-    <span class="name">RichLetsGo</span>
     <span class="account">{{ o.account_id }}</span>
   </div>
   <div class="status" id="live-status">
-    <span class="pill pause-{{ o.pause_state | lower }}" data-field="pause">{{ pause_label }}</span>
+    {% if page != 'overview' %}<span class="pill pause-{{ o.pause_state | lower }}" data-field="pause">{{ pause_label }}</span>{% endif %}
     <span class="pill {{ 'ok' if trader else 'off' }}" data-field="trader">Trader {{ '연결됨' if trader else '미연결' }}</span>
   </div>
 </header>
-<nav class="tabs" aria-label="화면">
-  {% for key, href, label in pages %}
-  <a href="{{ href }}"{% if key == page %} aria-current="page"{% endif %}>{{ label }}</a>
-  {% endfor %}
-</nav>
-{% if o.sample %}
-<div class="sample-banner" role="status">샘플 데이터입니다. 실제 계좌·DB와 연결되지 않았습니다(M3-02 저장소 연결 전).</div>
-{% endif %}
 <main id="main" tabindex="-1">
-<h1 class="sr-only">{{ page_label }}</h1>
+<div class="page-heading">
+  <h1>{{ page_label }}</h1>
+  {% if o.sample %}<span class="sample-banner" role="status">샘플 데이터입니다. 실제 계좌와 연결되지 않았습니다.</span>{% endif %}
+</div>
 {% block main %}{% endblock %}
 </main>
 <footer>시각은 모두 한국 시간(KST)입니다. 이 화면은 이 PC에서만 열립니다.</footer>
