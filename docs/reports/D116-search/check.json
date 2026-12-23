@@ -1,0 +1,132 @@
+{
+ "vwap": {
+  "name": "vwap",
+  "params": [
+   1
+  ],
+  "tf": 15,
+  "per": "check",
+  "trades_day": 0.2,
+  "gross_bp": -10.45,
+  "exposure": 0.05,
+  "taker": {
+   "day": -0.052,
+   "sharpe": -1.02,
+   "mdd": 38.7,
+   "ge1": 4.2,
+   "total": -33.5
+  },
+  "maker": {
+   "day": -0.029,
+   "sharpe": -0.58,
+   "mdd": 29.8,
+   "ge1": 4.4,
+   "total": -21.9
+  },
+  "zero": {
+   "day": -0.021,
+   "sharpe": -0.42,
+   "mdd": 26.6,
+   "ge1": 4.6,
+   "total": -17.2
+  }
+ },
+ "hour": {
+  "name": "hour",
+  "params": [
+   13,
+   16
+  ],
+  "tf": 60,
+  "per": "check",
+  "trades_day": 1.0,
+  "gross_bp": -3.1,
+  "exposure": 0.12,
+  "taker": {
+   "day": -0.181,
+   "sharpe": -2.26,
+   "mdd": 79.0,
+   "ge1": 14.4,
+   "total": -75.0
+  },
+  "maker": {
+   "day": -0.071,
+   "sharpe": -0.89,
+   "mdd": 55.7,
+   "ge1": 16.5,
+   "total": -44.8
+  },
+  "zero": {
+   "day": -0.031,
+   "sharpe": -0.39,
+   "mdd": 45.7,
+   "ge1": 17.8,
+   "total": -26.4
+  }
+ },
+ "spikefade": {
+  "name": "spikefade",
+  "params": [
+   4,
+   3
+  ],
+  "tf": 15,
+  "per": "check",
+  "trades_day": 0.68,
+  "gross_bp": -6.6,
+  "exposure": 0.02,
+  "taker": {
+   "day": -0.148,
+   "sharpe": -3.87,
+   "mdd": 67.1,
+   "ge1": 3.3,
+   "total": -66.1
+  },
+  "maker": {
+   "day": -0.072,
+   "sharpe": -1.95,
+   "mdd": 45.3,
+   "ge1": 3.6,
+   "total": -41.7
+  },
+  "zero": {
+   "day": -0.045,
+   "sharpe": -1.22,
+   "mdd": 35.0,
+   "ge1": 3.8,
+   "total": -29.0
+  }
+ },
+ "vwap-ref": {
+  "name": "vwap-ref",
+  "params": [
+   1.5
+  ],
+  "tf": 15,
+  "per": "check",
+  "trades_day": 0.05,
+  "gross_bp": 11.0,
+  "exposure": 0.01,
+  "taker": {
+   "day": -0.002,
+   "sharpe": -0.09,
+   "mdd": 10.8,
+   "ge1": 1.4,
+   "total": -2.0
+  },
+  "maker": {
+   "day": 0.003,
+   "sharpe": 0.15,
+   "mdd": 8.6,
+   "ge1": 1.4,
+   "total": 1.8
+  },
+  "zero": {
+   "day": 0.005,
+   "sharpe": 0.24,
+   "mdd": 8.5,
+   "ge1": 1.4,
+   "total": 3.2
+  }
+ }
+}

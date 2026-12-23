@@ -1,0 +1,21 @@
+"""Public Bybit 1-minute bars for four design-pool majors -> one float32 array per symbol."""
+import sys,json,time,threading,urllib.request,numpy as np
+from concurrent.futures import ThreadPoolExecutor
+s=sys.argv[1]; M=60000; A=1640995200000; B=1797897600000; n=(B-A)//M; X=np.full((n,5),np.nan)
+lock=threading.Lock(); last=[0.0]
+def one(t):
+    for k in range(8):
+        with lock:
+            w=last[0]+.11-time.time()
+            if w>0: time.sleep(w)
+            last[0]=time.time()
+        try:
+            r=json.load(urllib.request.urlopen(urllib.request.Request(f'https://api.bybit.com/v5/market/kline?category=linear&symbol={s}&interval=1&start={t}&end={min(B,t+1000*M)-M}&limit=1000',headers={'User-Agent':'research-client'}),timeout=20))
+            if r['retCode']==0: return r['result']['list']
+        except Exception as e: pass
+        time.sleep(1.5*(k+1))
+    raise RuntimeError(t)
+with ThreadPoolExecutor(6) as ex:
+    for L in ex.map(one,range(A,B,1000*M)):
+        for x in L: X[(int(x[0])-A)//M]=[float(x[1]),float(x[2]),float(x[3]),float(x[4]),float(x[6])]
+np.save(s+'.npy',X); print(s,n,'missing',int(np.isnan(X[:,0]).sum()),'bad',int((X[:,1]<X[:,2]).sum()))

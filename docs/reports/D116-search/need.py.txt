@@ -1,0 +1,9 @@
+import numpy as np
+rng=np.random.default_rng(0); print('Sharpe -> best leverage growth/day (Kelly) and median 1y MDD; 5000 simulated years')
+for S in (1,2,3,5,8,10,15):
+    for target in (.01,):
+        g=np.log(1.01)*365; k=S*S/2  # max yearly log growth
+        ok=k>=g; v=S-np.sqrt(S*S-2*g) if ok else None
+        if ok:
+            r=rng.normal(S*v/365,v/365**.5,(5000,365)); e=np.cumprod(np.maximum(1+r,1e-9),1); dd=(1-e/np.maximum.accumulate(e,1)).max(1); print(S,'annual vol',round(v*100),'% median MDD',round(np.median(dd)*100,1),'P(MDD>20%)',round((dd>.2).mean(),2))
+        else: print(S,'cannot reach 1%/day at any leverage (max',round((np.exp(k/365)-1)*100,3),'%/day)')

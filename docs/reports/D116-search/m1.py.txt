@@ -1,0 +1,43 @@
+from slib import *; import sys
+np.seterr(all='ignore'); per='dev'
+def f_rsi(n,k,h): return lambda B,s:(lambda r:hold(np.where(r<k,1,np.where(r>100-k,-1,0)),h))(rsi(B['c'],n))
+def f_bb(n,k):
+    def f(B,s): c=B['c'];m=rm(c,n);d=rs(c,n); return state(np.where(c<m-k*d,1,np.where(c>m+k*d,-1,0)),c>=m,c<=m)
+    return f
+def f_vwap(k):
+    def f(B,s):
+        d=1440//B['tf']; c=B['c']; n=len(c)//d*d; tp=((B['h']+B['l']+c)/3)[:n].reshape(-1,d); v=B['v'][:n].reshape(-1,d)+1e-9; w=(np.cumsum(tp*v,1)/np.cumsum(v,1)).ravel(); z=(c[:n]/w-1)/np.maximum(rs(np.diff(np.log(c[:n]),prepend=0),d*5)*d**.5,1e-9)
+        e=np.where(z<-k,1,np.where(z>k,-1,0)); e[np.arange(n)%d<d//8]=0; p=state(e,(z>=0)|(np.arange(n)%d==d-1),(z<=0)|(np.arange(n)%d==d-1)); return np.r_[p,np.zeros(len(c)-n,np.int8)]
+    return f
+def f_ema(a,b): return lambda B,s:np.sign(ema(B['c'],a)-ema(B['c'],b)).astype(np.int8)
+def f_macd(a,b,c_): return lambda B,s:(lambda m:np.sign(m-ema(m,c_)).astype(np.int8))(ema(B['c'],a)-ema(B['c'],b))
+def f_don(n,m):
+    def f(B,s): c=B['c'];H=np.r_[np.nan,hh(B['h'],n)[:-1]];L=np.r_[np.nan,-hh(-B['l'],n)[:-1]];x=np.r_[np.nan,hh(B['h'],m)[:-1]];y=np.r_[np.nan,-hh(-B['l'],m)[:-1]]; return state(np.where(c>H,1,np.where(c<L,-1,0)),c<y,c>x)
+    return f
+def f_orb(st,rng,end):
+    def f(B,s):
+        tf=B['tf'];d=1440//tf;c=B['c'];n=len(c)//d;H=B['h'][:n*d].reshape(n,d);L=B['l'][:n*d].reshape(n,d);C=c[:n*d].reshape(n,d);a=st//tf;b=(st+rng)//tf;e=min(d-1,(st+end)//tf);p=np.zeros((n,d),np.int8);hi=H[:,a:b].max(1);lo=L[:,a:b].min(1)
+        for j in range(b,e):
+            q=p[:,j-1]; p[:,j]=np.where(q!=0,np.where((q>0)&(C[:,j]<lo),0,np.where((q<0)&(C[:,j]>hi),0,q)),np.where(C[:,j]>hi,1,np.where(C[:,j]<lo,-1,0)))
+        return np.r_[p.ravel(),np.zeros(len(c)-n*d,np.int8)]
+    return f
+def f_spike(k,h,sg):
+    def f(B,s): r=np.diff(np.log(B['c']),prepend=0); z=r/np.maximum(np.r_[np.nan,rs(r,1440//B['tf'])[:-1]],1e-9); return hold(sg*np.where(z>k,1,np.where(z<-k,-1,0)),h)
+    return f
+def f_vol(k,h):
+    def f(B,s): v=B['v'];m=np.r_[np.nan,rm(v,max(20,1440//B['tf']))[:-1]];return hold(np.where(v>k*m,np.sign(B['c']-B['o']),0),h)
+    return f
+def f_hour(a,b): return lambda B,s:(lambda m:((m>=a*60)&(m<b*60)).astype(np.int8))((np.arange(len(B['c']))+1)*B['tf']%1440)
+J={'rsi':[(f_rsi(n,k,h),tf,(n,k,h)) for tf in(5,15,60) for n,k in((2,5),(14,25)) for h in(3,12)],
+'bollinger':[(f_bb(20,k),tf,(20,k)) for tf in(1,5,15,60) for k in(2,3)],
+'vwap':[(f_vwap(k),tf,(k,)) for tf in(5,15) for k in(.5,1,1.5)],
+'ema':[(f_ema(a,b),tf,(a,b)) for tf in(5,15,60) for a,b in((9,21),(20,50))],
+'macd':[(f_macd(12,26,9),tf,(12,26,9)) for tf in(5,15,60)],
+'donchian':[(f_don(n,m),tf,(n,m)) for tf in(5,15,60) for n,m in((20,10),(55,20))],
+'orb':[(f_orb(st,r,e),15,(st,r,e)) for st in(0,810) for r in(30,60) for e in(480,)],
+'spikefade':[(f_spike(k,h,-1),tf,(k,h)) for tf in(1,5,15) for k in(4,6) for h in(3,12)],
+'volume':[(f_vol(k,h),tf,(k,h)) for tf in(5,15) for k in(5,10) for h in(3,12)],
+'hour':[(f_hour(a,b),60,(a,b)) for a,b in((21,23),(20,24),(22,24),(13,16),(0,2))]}
+if __name__=='__main__':
+    for g in sys.argv[1:]:
+        for f,tf,p in J[g]: combo(f,tf,per,g,p)

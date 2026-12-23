@@ -1,0 +1,7 @@
+import json,numpy as np
+T=[json.loads(l) for l in open('trials.jsonl')]; T=[t for t in T if t['per']=='dev' and t['name']!='martingale']; G={}
+for t in T: G.setdefault(t['name'],[]).append(t)
+R=[]
+for g,L in G.items():
+    L.sort(key=lambda t:t['taker']['sharpe']); med=float(np.median([t['taker']['sharpe'] for t in L])); mid=next(t for t in L if t['taker']['sharpe']>=med); R.append((med,g,mid))
+for med,g,t in sorted(R,key=lambda r:-r[0]): print(f"{g:10} n{len(G[g]):3} median SR {med:7.2f} positive {sum(x['taker']['sharpe']>0 for x in G[g])}/{len(G[g])} mid={t['tf']}m{t['params']} day {t['taker']['day']}% ge1 {t['taker']['ge1']}% | median gross {np.median([x['gross_bp'] for x in G[g]]):.2f}bp")
