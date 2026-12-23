@@ -1,0 +1,32 @@
+from lib import *
+def elig(D,floor,age): return (D.T30>=floor)&(D.age>=age)&np.isfinite(D.C)
+def donch(D,n):
+    """long/flat state: close at n-day high -> long; trail stop at channel mid (max so far)."""
+    hi=rmax(D.C,n); lo=rmin(D.C,n); mid=(hi+lo)/2; st=np.zeros_like(D.C); cur=np.zeros(D.C.shape[1]); stop=np.full(D.C.shape[1],-np.inf)
+    for d in range(len(D.C)):
+        c=D.C[d]; ok=np.isfinite(hi[d]); ent=ok&(cur==0)&(c>=hi[d]); 
+        ex=(cur==1)&((c<stop)|~np.isfinite(c)); cur=np.where(ex,0,cur); ent&=~ex
+        cur=np.where(ent,1,cur); stop=np.where(cur==1,np.where(ent,mid[d],np.fmax(stop,mid[d])),-np.inf); st[d]=cur
+    return st
+def donch_short(D,n):
+    import copy; E=copy.copy(D); E.C=1/D.C; return -donch(E,n)
+def tsm(D,n):
+    y=np.full_like(D.C,np.nan); y[n:]=D.C[n:]/D.C[:-n]-1; return y
+def topn(x,m,n):
+    """boolean of the top n by x among mask m, per row"""
+    z=np.where(m,x,-np.inf); o=np.argsort(-z,1)[:,:n]; b=np.zeros(m.shape,bool); np.put_along_axis(b,o,True,1); return b&m
+def ranks(x,m):
+    z=np.where(m&np.isfinite(x),x,np.nan); r=np.full(z.shape,np.nan)
+    for d in range(len(z)):
+        i=np.flatnonzero(np.isfinite(z[d])); 
+        if len(i)>=2: r[d,i]=np.argsort(np.argsort(z[d,i]))/(len(i)-1)-.5
+    return r
+def invvol(D,n=60,tgt=.25): 
+    v=rstd(D.R,n)*365**.5; return tgt/np.maximum(v,.1)
+def port_scale(D,W,tgt,n=60,maxg=2.0):
+    """ex-ante vol scaling from the trailing covariance of current weights"""
+    S=np.zeros(len(W)); R=np.nan_to_num(D.R)
+    for d in range(max(n,D.a-1),len(W)):
+        w=np.nan_to_num(W[d]); k=np.flatnonzero(w)
+        if len(k): v=(R[d-n+1:d+1][:,k]@w[k]).std()*365**.5; S[d]=min(tgt/max(v,1e-6),maxg/np.abs(w).sum())
+    return W*S[:,None]

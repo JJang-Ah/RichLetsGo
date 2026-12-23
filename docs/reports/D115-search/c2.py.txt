@@ -1,0 +1,19 @@
+from hourly import *; import math
+D=Data('design.npz','2022-02-01','2026-01-01'); T=trend(D);N=neutral(D);Nd=neutral(D,parts='d')
+for lag in (2,3,5): 
+    for nm,W in (('N',N),('T+N',T+N),('T+Nd',T+Nd)): run(D,'lag '+nm,lag,lambda d:W[d-lag],band=.25)
+m=elig(D,2e7,60); rng=np.random.default_rng(1); S=[]
+for k in range(40):
+    x=np.empty_like(D.C); e=rng.standard_normal(D.C.shape); x[0]=e[0]
+    for d in range(1,len(x)): x[d]=.93*x[d-1]+(1-.93**2)**.5*e[d]      # persistent random score
+    W=stag(ls(D,x,m)); S.append(stats(D,sim(D,lambda d:W[d-1],band=.25))['sharpe'])
+S=np.array(S); print('placebo sharpe mean',S.mean().round(2),'sd',S.std().round(2),'max',S.max())
+r=sim(D,lambda d:.8*(T+N)[d-1],band=.25); 
+tr=[json.loads(l) for l in open('trials.jsonl')]; sr=np.array([t['sharpe'] for t in tr if t['period'][0]=='2022-02-01' and t['name'] not in('lag N','lag T+N','lag T+Nd') ] if 0 else [t['sharpe'] for t in tr if t.get('period',[''])[0]=='2022-02-01'])/365**.5
+K=len(sr); from statistics import NormalDist as ND
+g=.5772; sr0=sr.std()*((1-g)*ND().inv_cdf(1-1/K)+g*ND().inv_cdf(1-1/(K*math.e)))
+for nm,W in (('N',N),('T+N',T+N),('T+Nd',T+Nd)):
+    r=sim(D,lambda d:W[d-1],band=.25); x=np.diff(r['eq'])/r['eq'][:-1]; s=x.mean()/x.std(); sk=((x-x.mean())**3).mean()/x.std()**3; ku=((x-x.mean())**4).mean()/x.std()**4
+    print(nm,'trials',K,'SR0 ann',round(sr0*365**.5,2),'DSR',round(ND().cdf((s-sr0)*(len(x)-1)**.5/(1-sk*s+(ku-1)/4*s*s)**.5),3))
+for nm,W in (('T+N x.8',.8*(T+N)),('N x.85',.85*N),('T+Nd x.6',.6*(T+Nd))):
+    r,m_=run(D,'size '+nm,'check',lambda d:W[d-1],band=.25); print('  hourly',hourly(D,r)[1:])

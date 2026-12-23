@@ -1,0 +1,14 @@
+import sqlite3,numpy as np
+H=3600000; s0=1583020800000
+z=np.load('design.npz'); syms=list(z['syms']); off=(int(z['s0'])-s0)//H; n0=z['c'].shape[0]
+c=sqlite3.connect('early.sqlite'); 
+n=off+n0; A={k:np.full((n,len(syms)),np.nan) for k in 'ohlcv'}
+for k in 'ohlcv': A[k][off:]=z[k]
+ix={s:i for i,s in enumerate(syms)}
+for s in ix:
+    r=np.array(c.execute('select start,cast(open as real),cast(high as real),cast(low as real),cast(close as real),cast(turnover as real) from bars_1h where symbol=?',(s,)).fetchall())
+    if len(r):
+        i=((r[:,0]-s0)//H).astype(int)
+        for j,k in enumerate('ohlcv'): A[k][i,ix[s]]=r[:,j+1]
+F=np.array([(t,ix[s],float(x)) for s,t,x in c.execute('select symbol,time,rate from funding') if s in ix]); D=z['F']; F=np.vstack([F[F[:,0]<D[:,0].min()],D])
+np.savez('full.npz',syms=np.array(syms),s0=s0,F=F,**A); print(n)

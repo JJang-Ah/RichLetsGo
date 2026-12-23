@@ -1,0 +1,68 @@
+{
+ "label": "heldout",
+ "verdict": "FAIL",
+ "checks": {
+  "sharpe": false,
+  "profit": false,
+  "placebo": false,
+  "years": false
+ },
+ "stats": {
+  "cagr": -4.5,
+  "mdd": 46.6,
+  "sharpe": -0.1,
+  "vol": 21.8,
+  "turn": 29.9,
+  "cost": 6.0,
+  "fund": 0.8,
+  "gross": 0.82,
+  "years": {
+   "2022": -22.4,
+   "2023": -17.4,
+   "2024": 4.3,
+   "2025": 33.5,
+   "2026": -10.5
+  }
+ },
+ "hourly_mdd": 47.5,
+ "active_pct": 91.6,
+ "years": {
+  "2022": {
+   "ret": -22.4,
+   "active": 219
+  },
+  "2023": {
+   "ret": -17.4,
+   "active": 356
+  },
+  "2024": {
+   "ret": 4.3,
+   "active": 366
+  },
+  "2025": {
+   "ret": 33.5,
+   "active": 365
+  },
+  "2026": {
+   "ret": -10.5,
+   "active": 329
+  }
+ },
+ "placebo": {
+  "mean": -0.52,
+  "p95": 0.17,
+  "max": 0.83
+ },
+ "slippage_x2": {
+  "cagr": -8.8,
+  "sharpe": -0.31
+ },
+ "without_top3": {
+  "cagr": -9.9,
+  "sharpe": -0.37
+ },
+ "symbols": {
+  "gain": 121,
+  "loss": 113
+ }
+}

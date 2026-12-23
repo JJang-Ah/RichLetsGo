@@ -1,0 +1,10 @@
+from hourly import *
+D=Data('design.npz','2022-02-01','2026-01-01'); T=trend(D);N=neutral(D);Nd=neutral(D,parts='d')
+g=D.G[D.a:]; i=np.argwhere((g>3)|(g<.25)); print('extreme daily moves',[(str(D.dates[D.a+a])[:10],str(D.syms[b]),round(float(g[a,b]),2),bool(np.abs(N[D.a+a-1,b])>0)) for a,b in i])
+for nm,W in (('N',N),('T+N',T+N),('T+N x.8',.8*(T+N)),('T+Nd',T+Nd),('T+Nd x.75',.75*(T+Nd)),('Nd',Nd)):
+    r,m=run(D,'all22-25 '+nm,'check',lambda d:W[d-1],band=.25); hc,a,b=hourly(D,r); print('   hourly MDD',a,'adverse',b)
+    x=r['eq'][1:]/r['eq'][:-1]-1; w=np.argsort(x)[:4]; print('   worst days',[(str(D.dates[D.a+j])[:10],round(float(x[j])*100,1)) for j in w],'best',[(str(D.dates[D.a+j])[:10],round(float(x[j])*100,1)) for j in np.argsort(-x)[:3]])
+    o=np.argsort(-r['pn']); print('   top',[(str(D.syms[j]),round(float(r['pn'][j]),2)) for j in o[:5]],'total',round(float(r['pn'].sum()),2),'n pos/neg',(r['pn']>0).sum(),(r['pn']<0).sum(),'positions/day',np.mean((np.abs(r['W'])>1e-6).sum(1)),'max|w|',np.abs(r['W']).max())
+    if nm in('N','T+N'):
+        L=np.maximum(r['W'],0);Q=np.minimum(r['W'],0); G=np.nan_to_num(D.G[r['a']:r['a']+len(L)],nan=1)-1; print('   long price',round(float((L*G).sum()),2),'short price',round(float((Q*G).sum()),2),'btc beta',round(float(np.cov(x,np.nan_to_num(D.G[r['a']:r['a']+len(L),D.ix['BTCUSDT']])-1)[0,1]/np.var(D.G[r['a']:r['a']+len(L),D.ix['BTCUSDT']])),2))
+        mo={}; [mo.setdefault(str(D.dates[D.a+j])[:7],[]).append(v) for j,v in enumerate(x)]; mm=[np.prod(1+np.array(v))-1 for v in mo.values()]; print('   months +',sum(v>0 for v in mm),'/',len(mm),'worst',round(min(mm)*100,1),'t(daily)',round(float(x.mean()/x.std()*len(x)**.5),2))

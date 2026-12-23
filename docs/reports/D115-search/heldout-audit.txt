@@ -1,0 +1,1 @@
+{'contracts': 418, 'expected_hours': 7938925, 'missing_inside': 22845, 'missing_pct': 0.288, 'ended_over_24h_early': 10, 'no_funding': 2, 'invalid_prices': 0, 'settlements': 1542812}

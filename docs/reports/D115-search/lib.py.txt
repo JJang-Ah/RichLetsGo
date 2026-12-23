@@ -1,0 +1,89 @@
+"""D115 daily portfolio engine. Signals: bars closed by 00:00 UTC. Fills: 01:00 open."""
+import json,os,numpy as np
+from datetime import datetime,timezone
+HERE=os.path.dirname(os.path.abspath(__file__)); DAY=86400000
+ms=lambda s:int(datetime.fromisoformat(s).replace(tzinfo=timezone.utc).timestamp()*1000)
+FEE=0.00055
+class Data:
+    def __init__(s,file,start,end):
+        z=np.load(os.path.join(HERE,file)); s0=int(z['s0']); s.syms=list(z['syms'])
+        nd=min((ms(end)-s0)//DAY, z['c'].shape[0]//24-1); s.nd=nd; s.day0=s0
+        h=nd*24+24*0
+        # hidden beyond `end`: only the 01:00 open on the end date is used to close out
+        o,hi,lo,c,v=(z[k][:h+2] for k in 'ohlcv')
+        s.C=np.full((nd,len(s.syms)),np.nan);s.Hi=s.C.copy();s.Lo=s.C.copy();s.O=s.C.copy();s.V=np.zeros_like(s.C)
+        c3=c[:h].reshape(nd,24,-1); full=np.isfinite(c3).all(1)
+        with np.errstate(all='ignore'):
+            s.C=np.where(full,c3[:,-1],np.nan); s.O=np.where(full,o[:h].reshape(nd,24,-1)[:,0],np.nan)
+            s.Hi=np.where(full,hi[:h].reshape(nd,24,-1).max(1),np.nan); s.Lo=np.where(full,lo[:h].reshape(nd,24,-1).min(1),np.nan)
+            s.V=np.where(full,v[:h].reshape(nd,24,-1).sum(1),np.nan)
+        s.P=o[1::24][:nd+1]  # exec price of day d (day index of date)
+        n=s.P.shape[0]
+        # next price; delisting -> last close with 2% penalty
+        s.G=np.full((n-1,len(s.syms)),np.nan); s.Dl=np.zeros_like(s.G,bool)
+        cf=c.copy()
+        for d in range(n-1):
+            nx=s.P[d+1]; g=nx/s.P[d]; bad=np.isfinite(s.P[d])&~np.isfinite(nx)
+            if bad.any():
+                seg=c[24*d+1:24*d+25][:,bad]; last=np.array([q[np.isfinite(q)][-1] if np.isfinite(q).any() else np.nan for q in seg.T])
+                g[bad]=last/s.P[d][bad]; s.Dl[d,bad]=True
+            s.G[d]=g
+        F=z['F']; s.F=np.zeros((n-1,len(s.syms))); s.Fsum=np.zeros((nd,len(s.syms)))
+        t=F[:,0];j=F[:,1].astype(int);r=F[:,2]
+        hr=((t-s0)//3600000).astype(int); dd=(hr-2)//24; ok=(dd>=0)&(dd<n-1)&(hr<h+2)
+        px=o[np.clip(hr,0,h+1),j]; base=s.P[np.clip(dd,0,n-1),j]
+        val=np.where(np.isfinite(px/base),r*px/base,r)
+        np.add.at(s.F,(dd[ok],j[ok]),val[ok])
+        # signal-time funding: settlements in (d-1 00:00, d 00:00] stored at row d-1
+        sd=(hr-1)//24; ok=(sd>=0)&(sd<nd); np.add.at(s.Fsum,(sd[ok],j[ok]),r[ok])
+        s.R=np.full_like(s.C,np.nan); s.R[1:]=s.C[1:]/s.C[:-1]-1
+        s.age=np.cumsum(np.isfinite(s.C),0)
+        s.T30=roll(np.nan_to_num(s.V),30)/30
+        T=s.T30; s.slip=np.select([T>=2e8,T>=5e7,T>=2e7,T>=5e6],[.0005,.001,.0015,.0025],.005)
+        s.a=(ms(start)-s0)//DAY; s.b=n-1
+        s.dates=[datetime.fromtimestamp((s0+DAY*i)/1000,timezone.utc) for i in range(n)]
+        s.ix={k:i for i,k in enumerate(s.syms)}
+def roll(x,n):
+    c=np.cumsum(np.vstack([np.zeros((1,x.shape[1])),x]),0); y=np.full(x.shape,np.nan); y[n-1:]=c[n:]-c[:-n]; return y
+def rstd(R,n):
+    f=np.isfinite(R); x=np.where(f,R,0); k=roll(f.astype(float),n); m=roll(x,n)/k
+    with np.errstate(all='ignore'): y=np.sqrt(np.maximum(roll(x*x,n)/k-m*m,0))
+    return np.where(k>=n,y,np.nan)
+def rmax(X,n):
+    v=np.lib.stride_tricks.sliding_window_view(X,n,axis=0); y=np.full(X.shape,np.nan); y[n-1:]=v.max(-1); return y
+def rmin(X,n): return -rmax(-X,n)
+def sim(D,target,band=0.0,slipx=1.0,fund=1.0,cost=1.0,cap=2.0,rebal=None):
+    """target(d) -> weights using rows < d of signal arrays (row d-1 is the last closed day)."""
+    N=len(D.syms); V=np.zeros(N); E=1.0; eq=[1.0]; tr=cs=fs=gr=0.0; pn=np.zeros(N); W=[]
+    for d in range(D.a,D.b):
+        trad=np.isfinite(D.P[d])&np.isfinite(D.G[d])
+        cur=V/E
+        w=target(d) if (rebal is None or rebal(d)) else None
+        if w is None: w=cur.copy()
+        else:
+            w=np.where(trad,np.nan_to_num(w),0.0); g=np.abs(w).sum()
+            if g>cap: w=w*cap/g
+            if band>0: keep=(np.abs(w-cur)<band*np.maximum(np.abs(w),np.abs(cur)))&(np.sign(w)==np.sign(cur)); w=np.where(keep,cur,w)
+        w=np.where(trad,w,0.0)
+        dt=np.abs(w-cur); c=dt*cost*(FEE+slipx*D.slip[d-1]); 
+        Vn=w*E; g=np.nan_to_num(D.G[d],nan=1.0)
+        pen=np.where(D.Dl[d],np.abs(Vn)*g*(0.02+FEE)*cost,0.0)
+        f=Vn*D.F[d]*fund; p=Vn*(g-1)-f-c*E-pen
+        pn+=p/E; tr+=dt.sum(); cs+=c.sum()+pen.sum()/E; fs+=f.sum()/E; gr+=np.abs(w).sum()
+        V=np.where(D.Dl[d],0.0,Vn*g); E+=p.sum(); eq.append(E); W.append(w)
+        if E<=0: break
+    n=len(eq)-1; eq=np.array(eq)
+    return dict(eq=eq,pn=pn,turn=tr/n*365,cost=cs/n*365,fund=fs/n*365,gross=gr/n,a=D.a,W=np.array(W))
+def stats(D,r):
+    eq=r['eq']; x=eq[1:]/eq[:-1]-1; n=len(x); ys={}
+    for i,v in enumerate(x): ys.setdefault(D.dates[r['a']+i].year,[]).append(v)
+    dd=(1-eq/np.maximum.accumulate(eq)).max()
+    return dict(cagr=round(float((max(eq[-1],1e-9)**(365/n)-1)*100),1),mdd=round(float(dd*100),1),sharpe=round(float(x.mean()/x.std()*365**.5) if x.std()>0 else 0,2),
+        vol=round(float(x.std()*365**.5*100),1),turn=round(float(r["turn"]),1),cost=round(float(r["cost"]*100),1),fund=round(float(r["fund"]*100),1),gross=round(float(r["gross"]),2),
+        years={k:round(float((np.prod(1+np.array(v))-1)*100),1) for k,v in ys.items()})
+def run(D,name,params,target,log=True,**k):
+    r=sim(D,target,**k); m=stats(D,r)
+    if log:
+        with open(os.path.join(HERE,'trials.jsonl'),'a') as f: f.write(json.dumps(dict(name=name,params=params,period=[str(D.dates[D.a])[:10],str(D.dates[D.b])[:10]],**m))+'\n')
+    print(f"{name:26}{str(params):44} CAGR{m['cagr']:7} MDD{m['mdd']:6} SR{m['sharpe']:6} vol{m['vol']:6} turn{m['turn']:7} cost{m['cost']:6} fund{m['fund']:6} gr{m['gross']:5} {m['years']}",flush=True)
+    return r,m

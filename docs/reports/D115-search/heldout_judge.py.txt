@@ -1,0 +1,25 @@
+"""Frozen Nd rule, one run. usage: judge.py FILE LABEL [lock]"""
+import sys,os,json
+from concurrent.futures import ProcessPoolExecutor
+from hourly import *
+PER=('2022-02-01','2026-12-22'); CTX={}
+def placebo(a):
+    f,seed=a
+    if f not in CTX: D=Data(f,*PER); CTX[f]=(D,elig(D,2e7,60))
+    D,m=CTX[f]; rng=np.random.default_rng(seed); x=rng.standard_normal(D.C.shape)
+    for d in range(1,len(x)): x[d]=.93*x[d-1]+(1-.93**2)**.5*x[d]
+    W=stag(ls(D,x,m)); return stats(D,sim(D,lambda d:W[d-1],band=.25))['sharpe']
+if __name__=='__main__':
+    f,label=sys.argv[1:3]
+    if len(sys.argv)>3:
+        L=os.path.join(HERE,'HELDOUT.done'); assert not os.path.exists(L),'the held-out pool was already judged'; open(L,'w').write('judged')
+    D=Data(f,*PER); W=neutral(D,parts='d'); r=sim(D,lambda d:W[d-1],band=.25); m=stats(D,r); hc,a,b=hourly(D,r,f)
+    act=np.abs(r['W']).sum(1)>1e-9; x=np.diff(r['eq'])/r['eq'][:-1]; yr={}
+    for j in range(len(x)): yr.setdefault(str(D.dates[D.a+j].year),[]).append((x[j],act[j]))
+    years={k:dict(ret=round(float(np.prod([1+q[0] for q in v])-1)*100,1),active=int(sum(q[1] for q in v))) for k,v in yr.items()}
+    with ProcessPoolExecutor(8) as ex: P=np.array(list(ex.map(placebo,[(f,s) for s in range(200)],chunksize=25)))
+    o=np.argsort(-r['pn']); W3=W.copy(); W3[:,o[:3]]=0; s2=stats(D,sim(D,lambda d:W[d-1],band=.25,slipx=2)); d3=stats(D,sim(D,lambda d:W3[d-1],band=.25))
+    cy=[v for v in years.values() if v['active']>=180]; res=dict(sharpe=bool(m['sharpe']>=.5),profit=bool(r['eq'][-1]>1),placebo=bool(m['sharpe']>np.quantile(P,.95)),years=bool(sum(v['ret']>0 for v in cy)*2>len(cy)))
+    verdict='UNDECIDED' if act.mean()<.5 else 'PASS' if all(res.values()) else 'FAIL'
+    out=dict(label=label,verdict=verdict,checks=res,stats=m,hourly_mdd=a,active_pct=round(float(act.mean()*100),1),years=years,placebo=dict(mean=round(float(P.mean()),2),p95=round(float(np.quantile(P,.95)),2),max=float(P.max())),slippage_x2=dict(cagr=s2['cagr'],sharpe=s2['sharpe']),without_top3=dict(cagr=d3['cagr'],sharpe=d3['sharpe']),symbols=dict(gain=int((r['pn']>0).sum()),loss=int((r['pn']<0).sum())))
+    json.dump(out,open(os.path.join(HERE,f'heldout-{label}.json'),'w'),indent=1); print(json.dumps(out,indent=1))

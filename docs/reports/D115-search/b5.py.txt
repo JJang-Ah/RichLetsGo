@@ -1,0 +1,18 @@
+from strat import *; import sys
+D=Data('design.npz','2022-02-01','2025-01-01'); part=sys.argv[1]
+R=lambda nm,p,W,**k: run(D,nm,p,lambda d:W[d-1],band=.25,**k)
+T=trend(D); N=neutral(D); Nd=neutral(D,parts='d'); Nf=neutral(D,parts='f')
+if part=='comb':
+    for a,b in ((1,0),(0,1),(1,.5),(1,1),(1.5,1),(1,1.5),(1.5,1.5)): R('T+N',dict(t=a,n=b),a*T+b*N)
+    for a,b in ((1,.5),(1,1)): R('T+Nd',dict(t=a,n=b),a*T+b*Nd)
+    x={k:np.diff(np.log(sim(D,lambda d:W[d-1],band=.25)['eq'])) for k,W in dict(T=T,Nd=Nd,Nf=Nf).items()}; print(np.round(np.corrcoef(list(x.values())),2))
+if part=='rob':
+    for sl in (2,3): R('T+N slip',dict(slipx=sl),T+N,slipx=sl); R('T slip',dict(slipx=sl),T,slipx=sl); R('N slip',dict(slipx=sl),N,slipx=sl)
+    for nm,W in (('T',T),('N',N),('T+N',T+N)):
+        r=sim(D,lambda d:W[d-1],band=.25); o=np.argsort(-r['pn'])[:6]; print(nm,'pnl',round(r['pn'].sum(),2),[(str(D.syms[i]),round(float(r['pn'][i]),2)) for i in o])
+        for k in (1,3):
+            W2=W.copy(); W2[:,o[:k]]=0; R(nm+' drop-top',dict(k=k),W2)
+if part=='nb':
+    for top,fl in ((3,1e8),(5,5e7),(8,3e7)):
+        for h in (5,10):
+            for L in (7,14): R('T+N nb',dict(top=top,hold=h,L=L),trend(D,top,fl)+neutral(D,L=L,hold=h,n=60 if L==7 else 90))

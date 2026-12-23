@@ -1,0 +1,33 @@
+from sig import *; import sys
+D=Data('design.npz','2022-02-01','2025-01-01'); np.seterr(all='ignore')
+part=sys.argv[1]; iv=invvol(D)
+if part=='trend':
+    NS=(5,10,20,30,60,90)
+    L={n:donch(D,n) for n in NS}; S={n:donch_short(D,n) for n in NS}
+    for nm,(st) in dict(long=sum(L.values())/6,ls=(sum(L.values())+sum(S.values()))/6,fast=sum(L[n] for n in(5,10,20))/3,slow=sum(L[n] for n in(30,60,90))/3).items():
+        for top,fl in ((2,2e8),(5,5e7),(10,2e7),(20,2e7)):
+            m=topn(D.T30,elig(D,fl,60),top); W=st*m*iv/np.maximum(m.sum(1,keepdims=True),1)
+            W=port_scale(D,W,.20) if 0 else W*2
+            run(D,'donch-'+nm,dict(top=top),lambda d:W[d-1],band=.2)
+if part=='tsm':
+    for ns in ((7,),(14,),(28,),(56,),(90,),(14,28,56,90)):
+        for mode in('long','ls'):
+            for top,fl in ((2,2e8),(10,2e7)):
+                x=sum(np.sign(np.nan_to_num(tsm(D,n))) for n in ns)/len(ns); x=np.maximum(x,0) if mode=='long' else x
+                m=topn(D.T30,elig(D,fl,60),top); W=x*m*iv/np.maximum(m.sum(1,keepdims=True),1)*2
+                run(D,'tsm-'+mode,dict(ns=ns,top=top),lambda d:W[d-1],band=.2)
+if part=='xs':
+    for fl,mn in ((2e7,10),(5e6,20)):
+        m=elig(D,fl,60)
+        for n in (7,14,28,56,90):
+            for hold in (7,):
+                r=ranks(tsm(D,n),m); r=np.where((m.sum(1)>=mn)[:,None],r,0); W=np.nan_to_num(r); W=W/np.maximum(np.abs(W).sum(1,keepdims=True),1e-9)
+                run(D,'xsmom',dict(n=n,floor=fl,hold=hold),lambda d:W[d-1],rebal=lambda d:d%7==4)
+if part=='alt':
+    b=D.ix['BTCUSDT'];e=D.ix['ETHUSDT']
+    for fl in (2e7,5e6):
+        for age in (30,180):
+            for ivw in (0,1):
+                m=elig(D,fl,age); m[:,[b,e]]=False; W=-(m*(iv if ivw else 1.0)); W=np.nan_to_num(W)/np.maximum(np.nansum(np.abs(W),1,keepdims=True),1e-9)*.5
+                beta=1.0
+                W[:,b]=.5*(np.abs(W).sum(1)>0); run(D,'btc-minus-alts',dict(floor=fl,age=age,iv=ivw),lambda d:W[d-1],rebal=lambda d:d%7==4)
