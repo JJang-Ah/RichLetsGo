@@ -1,0 +1,2 @@
+[real] 1 per state   fitted day1x 0.048% actual day1x   0.005% win  75.7% total1x     5.0% mdd1x  10.7% total3x     9.3% mdd3x  30.2% win days 20.6% rest days 47/1085 state days [305, 200, 410, 170]
+[real] 10 per state  fitted day1x 0.051% actual day1x  -0.007% win  76.6% total1x    -7.1% mdd1x   8.9% total3x   -20.6% mdd3x  24.9% win days 53.4% rest days 47/1085 state days [305, 200, 410, 170]

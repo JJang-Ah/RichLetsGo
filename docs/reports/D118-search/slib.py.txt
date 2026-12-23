@@ -1,0 +1,58 @@
+import numpy as np,json,os
+HERE=os.path.dirname(os.path.abspath(__file__)); SY=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; A0=1640995200000
+P={'dev':(0,1096),'check':(1096,1096+720)}   # 2022-01-01..2024-12-31 ; 2025-01-01..2026-12-21
+COST=dict(taker=.00075,maker=.0002,zero=0.0)
+def bars(sym,tf,per,warm=30):
+    a,b=P[per]; a0=max(0,a-warm); X=np.load(os.path.join(HERE,sym+'.npy'),mmap_mode='r')[a0*1440:b*1440].astype(np.float64)
+    c=X[:,3]; bad=np.isnan(c)
+    if bad.any():
+        i=np.where(bad,0,np.arange(len(c))); np.maximum.accumulate(i,out=i); f=c[i]
+        for k in range(4): X[bad,k]=f[bad]
+        X[bad,4]=0
+    n=len(X)//tf; Y=X[:n*tf].reshape(n,tf,5)
+    return dict(o=Y[:,0,0],h=Y[:,:,1].max(1),l=Y[:,:,2].min(1),c=Y[:,-1,3],v=Y[:,:,4].sum(1),skip=(a-a0)*1440//tf,tf=tf,per=per)
+def ema(x,n):
+    a=2/(n+1); y=np.empty_like(x); s=x[0]
+    for i,v in enumerate(x.tolist()): s+=a*(v-s); y[i]=s
+    return y
+def rm(x,n): c=np.cumsum(np.r_[0,x]); y=np.full(len(x),np.nan); y[n-1:]=(c[n:]-c[:-n])/n; return y
+def rs(x,n): m=x.mean(); z=x-m; return np.sqrt(np.maximum(rm(z*z,n)-rm(z,n)**2,0))
+def hh(x,n): v=np.lib.stride_tricks.sliding_window_view(x,n); y=np.full(len(x),np.nan); y[n-1:]=v.max(1); return y
+def rsi(c,n):
+    d=np.diff(c,prepend=c[0]); a=1/n; u=ema(np.maximum(d,0),2*n-1); w=ema(np.maximum(-d,0),2*n-1); return 100*u/np.maximum(u+w,1e-12)
+def hold(sig,n):
+    """enter on a non-zero signal, keep n bars, ignore signals while in a trade"""
+    p=np.zeros(len(sig),np.int8); i=0; idx=np.flatnonzero(sig); k=0
+    while True:
+        k=np.searchsorted(idx,i)
+        if k>=len(idx): break
+        j=idx[k]; p[j:j+n]=np.sign(sig[j]); i=j+n
+    return p
+def state(ent,ex_long,ex_short):
+    """stateful: ent in{-1,0,1}; leave on the exit conditions"""
+    e=ent.tolist();xl=ex_long.tolist();xs=ex_short.tolist();s=0;p=np.zeros(len(e),np.int8)
+    for i in range(len(e)):
+        if s==1 and xl[i]: s=0
+        elif s==-1 and xs[i]: s=0
+        if e[i]: s=e[i]
+        p[i]=s
+    return p
+def daily(B,p,cost):
+    """position decided at the close of bar i, held from open i+1 to open i+2. returns per-day sums and trades"""
+    o=B['o']; r=np.zeros(len(o)); r[:-2]=o[2:]/o[1:-1]-1; q=p.astype(float); q[:B['skip']]=0; q[-2:]=0
+    t=np.abs(np.diff(q,prepend=0)); x=q*r-t*cost; k=max(0,B['skip']-1); x=x[k:-1]; q2=q[k:-1]; t=t[k:-1]
+    d=1440//B['tf']; n=len(x)//d; return x[:n*d].reshape(n,d).sum(1),t.sum()/2,np.abs(q2).mean()
+def met(D):
+    e=np.cumprod(1+D); e=np.where(np.minimum.accumulate(1+D)<=0,0,e); return dict(day=round(float(D.mean())*100,3),sharpe=round(float(D.mean()/max(D.std(),1e-12)*365**.5),2),mdd=round(float((1-e/np.maximum.accumulate(np.r_[1,e])[1:]).max())*100,1),ge1=round(float((D>=.01).mean())*100,1),total=round(float(e[-1]-1)*100,1))
+def combo(fn,tf,per,name,params,log=True,syms=SY):
+    R={}; tr=0; ex=0
+    for s in syms:
+        B=bars(s,tf,per); p=fn(B,s)
+        for c,v in COST.items(): d,t,e=daily(B,p,v); R.setdefault(c,[]).append(d)
+        tr+=t; ex+=e/len(syms)
+    D={c:np.mean(v,0) for c,v in R.items()}; n=len(D['zero']); m={c:met(d) for c,d in D.items()}
+    g=D['zero'].sum()*len(syms)/max(tr,1)*1e4
+    out=dict(name=name,params=params,tf=tf,per=per,trades_day=round(tr/n/len(syms),2),gross_bp=round(float(g),2),exposure=round(float(ex),2),**m)
+    if log: open(os.path.join(HERE,'trials.jsonl'),'a').write(json.dumps(out)+'\n')
+    print(f"{name:12}{tf:4}m {str(params):26} tr/day{out['trades_day']:7} gross/trade{g:7.2f}bp | taker day{m['taker']['day']:8}% SR{m['taker']['sharpe']:7} | maker day{m['maker']['day']:8}% SR{m['maker']['sharpe']:7} | zero SR{m['zero']['sharpe']:6} day{m['zero']['day']:7}%",flush=True)
+    return out,D
