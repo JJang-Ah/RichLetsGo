@@ -37,6 +37,13 @@ class D98Source:
             )
         ]
 
+    def funding(self, contract: ContractId, start: int, end: int) -> Iterator[Any]:
+        """Settlement times with their confirmed rates."""
+        yield from self.db.execute(
+            "SELECT time,rate FROM funding WHERE symbol=? AND time>=? AND time<? ORDER BY time",
+            (contract.symbol, start, end),
+        )
+
     def _bars(self, columns: str, contract: ContractId, start: int, end: int) -> Iterator[Any]:
         yield from self.db.execute(
             f"SELECT start,{columns} FROM bars_1h "

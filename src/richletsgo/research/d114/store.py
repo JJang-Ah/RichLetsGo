@@ -93,6 +93,12 @@ class Store:
         with self.db:
             self.db.execute("INSERT INTO log(value) VALUES (?)", (encode(value),))
 
+    def events(self, name: str) -> int:
+        return sum(
+            json.loads(text)["event"] == name
+            for (text,) in self.db.execute("SELECT value FROM log")
+        )
+
     def page(self, key: str) -> dict[str, Any] | None:
         text = self._value("pages", key)
         return None if text is None else dict(json.loads(text))
@@ -154,6 +160,17 @@ class Store:
                 (contract.symbol, contract.launch, start, end),
             )
         ]
+
+    def summary(self) -> dict[str, dict[str, Any]]:
+        """Rows and content hash of every stored series."""
+        result = {}
+        for series in SERIES:
+            hasher, rows = hashlib.sha256(), 0
+            for row in self.db.execute(f"SELECT * FROM {series} ORDER BY symbol,launch,time"):
+                hasher.update((encode(row) + "\n").encode())
+                rows += 1
+            result[series] = {"rows": rows, "sha256": hasher.hexdigest()}
+        return result
 
     def data_hash(self) -> str:
         hasher = hashlib.sha256()

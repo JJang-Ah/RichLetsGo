@@ -13,7 +13,7 @@ from .d98 import D98Source
 from .evidence import Evidence
 from .guard import Guard
 from .rules import InputError, Market, Span
-from .selection import selected_weeks, weekly_lists
+from .selection import Hourly, selected_weeks, weekly_lists
 from .store import Store
 
 
@@ -33,22 +33,26 @@ def population(
     return metadata.stock_contracts(saved, snapshot, evidence)
 
 
+def hourly_source(store: Store, d98: D98Source | None) -> Hourly:
+    """Completed hourly turnover for the weekly rank and the D99 grade."""
+    if store.market.name == "coin":
+        if d98 is None:
+            raise ValueError("coin turnover comes from the verified D98 dataset")
+        return d98.turnover
+    return lambda contract, start, end: {
+        r[0]: r[6] for r in store.rows("trade60", contract, start, end)
+    }
+
+
 def select(
     store: Store,
     contracts: dict[ContractId, Contract],
     evidence: Evidence,
     d98: D98Source | None = None,
 ) -> dict[str, Any]:
-    if store.market.name == "coin":
-        if d98 is None:
-            raise ValueError("coin turnover comes from the verified D98 dataset")
+    hourly = hourly_source(store, d98)
+    if d98 is not None:
         store.bind("d98_file", d98.sha256)
-        hourly: Callable[[ContractId, int, int], dict[int, str]] = d98.turnover
-    else:
-
-        def hourly(contract: ContractId, start: int, end: int) -> dict[int, str]:
-            return {r[0]: r[6] for r in store.rows("trade60", contract, start, end)}
-
     result = {
         "market": store.market.name,
         "bundle_sha256": evidence.bundle_sha256,
