@@ -46,6 +46,10 @@ def epoch(text: str) -> int:
 SEAL: Span = (epoch("2026-09-01"), epoch("2026-11-12"))
 
 
+# Bybit changes intervals by itself from here on and publishes no notice for each change.
+AUTO_INTERVALS = epoch("2025-10-30T08:00")
+
+
 @dataclass(frozen=True)
 class Segment:
     """`data` bounds every request; `trade` is the evaluated part."""
@@ -59,6 +63,7 @@ class Market:
     name: str
     segments: tuple[Segment, ...]
     slots: int
+    auto: Span = (0, 0)  # funding intervals changed without notices (M2-15 A15)
 
     def weeks(self) -> list[tuple[Segment, int]]:
         """Mondays 00:00 UTC, starting at or just before each evaluated segment."""
@@ -88,6 +93,7 @@ COIN = Market(
         ),
     ),
     10,
+    (AUTO_INTERVALS, epoch("2100-01-01")),
 )
 STOCK = Market(
     "stock",
@@ -102,6 +108,7 @@ STOCK = Market(
         ),
     ),
     20,
+    (AUTO_INTERVALS, epoch("2026-08-07T16:00")),
 )
 MARKETS = {m.name: m for m in (COIN, STOCK)}
 

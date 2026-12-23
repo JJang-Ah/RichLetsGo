@@ -88,7 +88,12 @@ def input_document(
     else:
         result |= {
             "population": [
-                {"contract": c.text(), "delist": x.delist, "source": x.source}
+                {
+                    "contract": c.text(),
+                    "begin": x.begin,
+                    "delist": x.delist,
+                    "source": x.source,
+                }
                 for c, x in inputs.contracts.items()
             ],
             "reference": None if inputs.reference is None else inputs.reference.body(),

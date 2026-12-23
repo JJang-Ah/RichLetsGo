@@ -273,7 +273,7 @@ def price_order(
         return Reject(signal, "invalid_price")
     hour = at // HOUR * HOUR
     first = hour - 31 * DAY
-    if first < max(ceil_to(contract.id.launch, HOUR), market.segments[signal.segment].data[0]):
+    if first < max(ceil_to(contract.begin, HOUR), market.segments[signal.segment].data[0]):
         return Reject(signal, "short_history")
     hours = feed.hourly(contract.id, first, hour - DAY)
     daily = month_turnover(hours, contract.id, first, evidence) / 30

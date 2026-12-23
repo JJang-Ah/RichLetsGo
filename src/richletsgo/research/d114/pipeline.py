@@ -1,6 +1,7 @@
 """Market steps in order. Each step reads only its own market's database."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from richletsgo.backtest.codec import digest
@@ -13,7 +14,7 @@ from .d98 import D98Source
 from .evidence import Evidence
 from .guard import Guard
 from .rules import InputError, Market, Span
-from .selection import Hourly, selected_weeks, weekly_lists
+from .selection import Hourly, first_hours, selected_weeks, weekly_lists
 from .store import Store
 
 
@@ -27,10 +28,23 @@ def population(
     metadata.check_binding(saved, evidence)
     store.bind("evidence", evidence.sha256)
     if store.market.name == "coin":
-        return metadata.coin_contracts(saved)
-    if snapshot is None:
+        contracts = metadata.coin_contracts(saved)
+    elif snapshot is None:
         raise ValueError("stock population needs the preserved 2026-11-10 list")
-    return metadata.stock_contracts(saved, snapshot, evidence)
+    else:
+        contracts = metadata.stock_contracts(saved, snapshot, evidence)
+    lists = store.document("selection")
+    return contracts if lists is None else _started(contracts, lists["first_hours"])
+
+
+def _started(
+    contracts: dict[ContractId, Contract], first: list[dict[str, Any]]
+) -> dict[ContractId, Contract]:
+    result = dict(contracts)
+    for row in first:
+        contract = result[ContractId(row["symbol"], row["launch"])]
+        result[contract.id] = replace(contract, start=max(contract.start, row["first"]))
+    return result
 
 
 def hourly_source(store: Store, d98: D98Source | None) -> Hourly:
@@ -53,10 +67,16 @@ def select(
     hourly = hourly_source(store, d98)
     if d98 is not None:
         store.bind("d98_file", d98.sha256)
+    first = [
+        {"symbol": c.symbol, "launch": c.launch, "first": at}
+        for c, at in first_hours(store.market, contracts.values(), hourly).items()
+    ]
+    contracts = _started(contracts, first)
     result = {
         "market": store.market.name,
         "bundle_sha256": evidence.bundle_sha256,
         "evidence_sha256": evidence.sha256,
+        "first_hours": first,
         "weeks": weekly_lists(store.market, contracts.values(), hourly, evidence),
     }
     store.save_document("selection", result)

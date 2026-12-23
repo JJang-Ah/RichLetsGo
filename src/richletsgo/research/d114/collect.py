@@ -19,7 +19,7 @@ SERIES_WIDTH = {"trade5": ("trade", "5", FIVE), "trade60": ("trade", "60", HOUR)
 def lifetime(contract: Contract, span: Span, width: int) -> Span:
     """Whole bars of the round inside `span`; the partial listing and final bars are left out."""
     end = span[1] if contract.delist is None else min(span[1], contract.delist // width * width)
-    return max(span[0], ceil_to(contract.id.launch, width)), end
+    return max(span[0], ceil_to(contract.begin, width)), end
 
 
 def signal_spans(
@@ -41,7 +41,7 @@ def signal_spans(
 
 
 def _coin_start(contract: Contract, week: int, floor: int, evidence: Evidence) -> int:
-    floor = max(floor, ceil_to(contract.id.launch, HOUR))
+    floor = max(floor, ceil_to(contract.begin, HOUR))
     start = week - WEEK
     while start > floor:
         whole = sum(

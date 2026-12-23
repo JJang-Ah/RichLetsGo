@@ -212,7 +212,9 @@ def risk_tables(
 def stock_contracts(
     bundle: dict[str, Any], snapshot: list[dict[str, Any]], evidence: Evidence
 ) -> dict[ContractId, Contract]:
-    return stock_population(bundle["trading"], bundle["closed"], snapshot, evidence.past)
+    return stock_population(
+        bundle["trading"], bundle["closed"], snapshot, evidence.past, evidence.reclassified
+    )
 
 
 def check_binding(bundle: dict[str, Any], evidence: Evidence) -> None:

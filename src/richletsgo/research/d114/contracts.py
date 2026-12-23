@@ -1,13 +1,13 @@
 """Contract identities: symbol plus listing time. A relisted symbol is another contract."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from richletsgo.backtest.codec import digest
 from richletsgo.research.d98.boundaries import design_contracts
 
-from .rules import SEAL, InputError
+from .rules import DAY, SEAL, SNAPSHOT_AT, STOCK, InputError
 
 
 @dataclass(frozen=True, order=True)
@@ -25,10 +25,16 @@ class Contract:
     asset: str  # normalized base asset for coins, the contract itself for stocks
     delist: int | None = None
     source: str = "instruments"
+    start: int = 0  # proven later than the listing time: first traded hour or stock class
 
     def __post_init__(self) -> None:
         if self.delist is not None and self.delist <= self.id.launch:
             raise InputError(f"{self.id.text()} ends before it starts")
+
+    @property
+    def begin(self) -> int:
+        """History counts from here; the identity stays the listing time."""
+        return max(self.id.launch, self.start)
 
     def alive(self, at: int) -> bool:
         return self.id.launch <= at and (self.delist is None or at < self.delist)
@@ -58,8 +64,10 @@ def stock_population(
     closed: list[dict[str, Any]],
     snapshot: list[dict[str, Any]],
     past: Iterable[Contract],
+    reclassified: Iterable[ContractId] = (),
 ) -> dict[ContractId, Contract]:
     """Every US stock round ever listed, from metadata plus announced earlier rounds."""
+    known = {ContractId(r["symbol"], int(r["launchTime"])) for r in snapshot if is_us_stock(r)}
     result: dict[ContractId, Contract] = {}
     for status, rows in (("Trading", trading), ("Closed", closed)):
         for row in rows:
@@ -72,14 +80,29 @@ def stock_population(
             delist = int(row["deliveryTime"]) if status == "Closed" else None
             if delist == 0:
                 raise InputError(f"{row['symbol']} is closed without an end time")
-            _add(result, stock_contract(row, delist))
+            contract = stock_contract(row, delist)
+            if contract.alive(SNAPSHOT_AT) and contract.id not in known:
+                # Not a US stock in the preserved list, so not one in any week before it.
+                contract = replace(contract, start=SNAPSHOT_AT)
+            _add(result, contract)
     for contract in past:
         _add(result, contract)
-    known = {ContractId(r["symbol"], int(r["launchTime"])) for r in snapshot if is_us_stock(r)}
-    if missing := sorted(known - set(result)):
+    moved = set(reclassified)
+    if moved - (known - set(result)):
+        raise InputError("a reclassified contract is not missing from the stock list")
+    for contract_id in sorted(moved):
+        _check_moved(contract_id)
+    if missing := sorted(known - set(result) - moved):
         raise InputError(f"preserved contracts disappeared: {[m.text() for m in missing]}")
     _check_rounds(result.values())
     return dict(sorted(result.items()))
+
+
+def _check_moved(contract: ContractId) -> None:
+    """Leaving the stock class later must not remove a contract from an earlier weekly list."""
+    for _, week in STOCK.weeks():
+        if contract.launch <= week - 30 * DAY and week <= SNAPSHOT_AT:
+            raise InputError(f"{contract.text()} was a US stock in an evaluated week")
 
 
 def is_us_stock(row: dict[str, Any]) -> bool:
