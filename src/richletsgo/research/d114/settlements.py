@@ -35,15 +35,16 @@ def check_settlements(
 ) -> tuple[list[Problem], list[Problem]]:
     """(problems, notes) near `relevant`. Notes list what was accepted without exact proof.
 
-    Each span sees only the notices effective before its own end, so a later notice can never
-    change the verdict on an earlier span.
+    Each span sees only the settlements and the notices before its own end, so nothing later can
+    change the verdict on an earlier span. History before its start is kept.
     """
     problems: list[Problem] = []
     notes: list[Problem] = []
     for span in relevant:
+        settled = [t for t in times if t < span[1]]
         known = [c for c in changes if c.effective < span[1]]
         for total, found in zip(
-            (problems, notes), _check_span(times, contract, evidence, known, span), strict=True
+            (problems, notes), _check_span(settled, contract, evidence, known, span), strict=True
         ):
             total += [entry for entry in found if entry not in total]
     return problems, notes
@@ -99,6 +100,7 @@ def _estimated(
     span: Span,
     limit: int | None,
 ) -> tuple[list[Problem], list[Problem]]:
+    """`times` holds nothing at or after the end of the span, nor after `limit`."""
     problems: list[Problem] = []
     notes: list[Problem] = []
     gaps = _gaps(times)
@@ -132,16 +134,15 @@ def _estimated(
     edge = span[1] if limit is None else min(span[1], limit)
     if span[0] >= edge:
         return problems, notes
-    known = [t for t in times if t < edge]
-    if not known or known[0] > span[0]:
+    if not times or times[0] > span[0]:
         problems.append(problem("funding_head", contract, span[0], end=edge))
-    if known and times[-1] < edge:
-        recent = _gaps(known)[-2:]
-        due = range(known[-1] + min(recent), edge, min(recent)) if recent else None
+    if times:
+        recent = gaps[-2:]
+        due = range(times[-1] + min(recent), edge, min(recent)) if recent else None
         if due is None or (due and not _halted(evidence, contract, due)):
-            problems.append(problem("funding_tail", contract, known[-1], end=edge))
+            problems.append(problem("funding_tail", contract, times[-1], end=edge))
         elif due:
-            notes.append(problem("funding_halted", contract, known[-1], end=edge))
+            notes.append(problem("funding_halted", contract, times[-1], end=edge))
     return problems, notes
 
 

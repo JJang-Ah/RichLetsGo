@@ -1,6 +1,7 @@
 """D114 PR 1: frozen boundaries, guards, metadata bundle, weekly lists, collection, audit."""
 
 import importlib.util
+import random
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
@@ -954,6 +955,70 @@ def test_a_change_whose_first_settlement_falls_after_the_span_is_compared_up_to_
         found = audited_funding(known, spans, [changed])[0]
         assert len(found) == problems
         assert all(p["end"] == end for p in found)
+
+
+E = 1_786_924_800_000  # 2026-08-17 00:00 UTC, the end of the first selected week
+
+
+def test_a_settlement_after_a_selected_week_never_changes_its_verdict():
+    first, second = (E - 7 * DAY, E), (E + 7 * DAY, E + 14 * DAY)
+    full = list(range(E - 8 * DAY, E + 14 * DAY, 8 * HOUR))
+    # Only the first settlement of the unselected week is absent: outside both weeks.
+    hole = [t for t in full if t != E]
+    for times in (full, hole, [t for t in hole if t < E]):
+        assert audited_funding(times, [first], []) == ([], [])
+    for times in (full, hole):
+        assert audited_funding(times, [second], []) == ([], [])
+        assert audited_funding(times, [first, second], []) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "absent,kind,at",
+    [
+        (E - 8 * HOUR, "funding_tail", E - 16 * HOUR),  # the last one of the first week
+        (E - 7 * DAY, "funding_gap", E - 7 * DAY - 8 * HOUR),  # the first one, by its history
+        (E + 7 * DAY - 8 * HOUR, "funding_gap", E + 7 * DAY - 16 * HOUR),  # the day before
+        (E + 14 * DAY - 8 * HOUR, "funding_tail", E + 14 * DAY - 16 * HOUR),
+    ],
+)
+def test_a_settlement_absent_from_a_selected_week_still_blocks_it(absent, kind, at):
+    spans = [(E - 7 * DAY, E), (E + 7 * DAY, E + 14 * DAY)]
+    times = [t for t in range(E - 8 * DAY, E + 14 * DAY, 8 * HOUR) if t != absent]
+    found = audited_funding(times, spans, [])[0]
+    assert [(p["kind"], p["at"]) for p in found] == [(kind, at)]
+
+
+def test_later_settlements_are_invisible_whatever_they_are():
+    source = random.Random(114)
+    span = (E - 7 * DAY, E)
+    for _ in range(500):
+        step = source.choice([1, 4, 8]) * HOUR
+        times = [t for t in range(E - 8 * DAY, E, step) if source.random() > 0.02]
+        later = sorted(source.sample(range(E, E + 7 * DAY, HOUR), source.randrange(1, 40)))
+        changed = row(published=W, effective=E - 2 * DAY, interval=step, first=E - 2 * DAY)
+        for changes in ([], [changed]):
+            alone = audited_funding(times, [span], changes)
+            assert audited_funding(times + later, [span], changes) == alone
+
+
+@pytest.mark.parametrize(
+    "old,new,effective,first",
+    [
+        (8, 4, E - 8 * HOUR, E - 4 * HOUR),
+        (4, 8, E - 8 * HOUR, E),
+        (4, 8, E - 16 * HOUR, E - 8 * HOUR),
+    ],
+)
+def test_a_change_at_the_very_end_of_a_week_needs_its_notice(old, new, effective, first):
+    times = [
+        *range(E - 8 * DAY, effective + 1, old * HOUR),
+        *range(first, E + 7 * DAY, new * HOUR),
+    ]
+    spans = [(E - 7 * DAY, E)]
+    # One new interval inside the week proves nothing, and the following week is not evidence.
+    assert audited_funding(times, spans, [])[0]
+    changed = row(published=W, effective=effective, interval=new * HOUR, first=first)
+    assert audited_funding(times, spans, [changed]) == ([], [])
 
 
 # --- closed stock substitutes ----------------------------------------------------------------
