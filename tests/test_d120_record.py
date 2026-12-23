@@ -42,6 +42,33 @@ def test_later_prices_never_change_earlier_scores() -> None:
     assert (p1[cut:] != p2[cut:]).any()
 
 
+def test_a_later_price_level_never_changes_a_signal_in_a_flat_market() -> None:
+    a = np.full(4800, 100.0)
+    a[3123] = 100.00001
+    b = a.copy()
+    b[3360:] = 120
+    before, after = rec.signals(a, a, a), rec.signals(b, b, b)
+    assert (before[:3360] == after[:3360]).all()
+    flat = np.full(800, 100.1)
+    assert not rec.signals(flat, flat, flat)[:, 12:18].any()
+
+
+def test_positions_from_before_the_start_are_not_recorded() -> None:
+    hours, direction = np.arange(3, 96, 4), np.ones((96, 4))
+    points, plan = np.zeros((96, 4)), (0.0, 0.0, 0.72)
+    m = {k: np.full((96, 4), 100.0) for k in "ohlc"} | {"f": np.zeros((96, 4))}
+    points[19, 0] = 99
+    w = rec.exposures(rec.recorded(hours, 24), points, direction, plan)
+    result = rec.measure(m, w, 24, 96)
+    assert not w.any() and result["chances"] == 0 and result["total_pct"] == 0
+    points[23, 0] = 99  # decided at the close that is also the start
+    w = rec.exposures(rec.recorded(hours, 24), points, direction, plan)
+    assert w[23, 0] == 0 and w[24, 0] == pytest.approx(0.12)
+    result = rec.measure(m, w, 24, 96)
+    assert result["chances"] == 1
+    assert result["total_pct"] == pytest.approx(-2 * 0.12 * rec.COST * 100, abs=0.005)
+
+
 def test_position_starts_at_the_next_open_and_total_is_capped() -> None:
     hours = np.arange(3, 99, 4)
     points, direction = np.zeros((100, 4)), np.ones((100, 4))
@@ -76,6 +103,71 @@ def test_costs_funding_and_liquidation() -> None:
     m["l"][6, 0] = 66.0
     assert rec.measure(m, w, 0, 48)["liquidated"]
     assert rec.measure(m, w, 0, 48)["total_pct"] == -100
+
+
+def test_entry_cost_counts_toward_liquidation_and_nothing_counts_after_it() -> None:
+    m = {k: np.full((96, 4), 100.0) for k in "ohlc"} | {"f": np.zeros((96, 4))}
+    w = np.zeros((96, 4))
+    w[1, 0] = w[50, 0] = 3
+    m["l"][1, 0] = 68.7  # 0.061 of equity left before the entry cost, 0.05875 after; limit 0.06
+    result = rec.measure(m, w, 0, 96)
+    assert result["liquidated"] and result["chances"] == 1 and result["total_pct"] == -100
+    m["l"][1, 0] = 69.0
+    result = rec.measure(m, w, 0, 96)
+    assert not result["liquidated"] and result["chances"] == 2
+    assert result["mdd_pct"] == pytest.approx((3 * 0.31 + 3 * rec.COST) * 100, abs=0.01)
+
+
+EIGHT = list(range(8, 97, 8))
+HOURLY = list(range(1, 97))
+
+
+@pytest.mark.parametrize(
+    "hours", [EIGHT, HOURLY, [*range(8, 41, 8), *range(41, 57), *range(64, 97, 8)]]
+)
+def test_complete_funding_is_accepted(hours: list[int]) -> None:
+    rec.check_settlements("X", [t * rec.HOUR_MS for t in hours], 0, 96 * rec.HOUR_MS)
+
+
+@pytest.mark.parametrize(
+    ("hours", "problem"),
+    [
+        ([], "missing"),
+        (EIGHT[:4] + EIGHT[5:], "missing"),
+        (EIGHT[:-1], "missing"),
+        (EIGHT + EIGHT[:1], "repeated"),
+        ([*EIGHT, 9.5], "unexpected time"),
+        ([*EIGHT, 97], "unexpected time"),
+        (HOURLY[:10] + HOURLY[11:], "hole"),
+    ],
+)
+def test_doubtful_funding_stops_the_record(hours: list[float], problem: str) -> None:
+    with pytest.raises(SystemExit, match=problem):
+        rec.check_settlements("X", [int(t * rec.HOUR_MS) for t in hours], 0, 96 * rec.HOUR_MS)
+
+
+def test_new_days_keep_each_rate_and_stop_on_an_empty_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, end = 10 * 24, 12 * 24
+    origin = int(rec.ORIGIN.astype("datetime64[ms]").astype("int64"))
+    old = {k: np.full((first, 4), 100.0) for k in "ohlc"} | {"f": np.zeros((first, 4))}
+    old["live"] = np.zeros(4, int)
+    times = [origin + h * rec.HOUR_MS for h in range(first, end + 1)]
+    funding = [
+        {"fundingRateTimestamp": str(t), "fundingRate": "0.0001" if i else "0"}
+        for i, t in enumerate(times[8::8])
+    ]
+
+    def reply(path: str) -> list[Any]:
+        return funding if path.startswith("funding") else [[str(t), *"1111"] for t in times[:-1]]
+
+    monkeypatch.setattr(rec, "bybit", reply)
+    grown = rec.add_new_days(old, end)
+    assert np.flatnonzero(grown["f"][:, 0]).tolist() == [first + h for h in (15, 23, 31, 39, 47)]
+    funding.clear()
+    with pytest.raises(SystemExit, match="missing"):
+        rec.add_new_days(old, end)
 
 
 def test_refits_follow_calendar_quarters() -> None:

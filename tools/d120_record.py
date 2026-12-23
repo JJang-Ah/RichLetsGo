@@ -52,15 +52,16 @@ def ema(x: Any, n: float) -> Any:
     return out
 
 
-def rolling_mean(x: Any, n: int) -> Any:
-    c, out = np.cumsum(np.r_[0, x]), np.full(len(x), np.nan)
-    out[n - 1 :] = (c[n:] - c[:-n]) / n
-    return out
+def mean_and_deviation(x: Any, n: int) -> tuple[Any, Any]:
+    """Mean and standard deviation of the last n values, from those n values alone.
 
-
-def rolling_std(x: Any, n: int) -> Any:
-    z = x - x.mean()
-    return np.sqrt(np.maximum(rolling_mean(z * z, n) - rolling_mean(z, n) ** 2, 0))
+    The deviation is infinite where the price never moved, so rounding cannot cause an entry.
+    """
+    window = np.lib.stride_tricks.sliding_window_view(x, n)
+    mean, dev = np.full(len(x), np.nan), np.full(len(x), np.nan)
+    mean[n - 1 :] = window.mean(1)
+    dev[n - 1 :] = np.where(window.max(1) == window.min(1), np.inf, window.std(1))
+    return mean, dev
 
 
 def rolling_max(x: Any, n: int) -> Any:
@@ -100,7 +101,7 @@ def signals(h: Any, low: Any, c: Any) -> Any:
         enter = np.where(c > top, 1, np.where(c < bottom, -1, 0))
         out.append(stateful(enter, c < near_bottom, c > near_top))
     for a in (24, 96):
-        mean, dev = rolling_mean(c, a), rolling_std(c, a)
+        mean, dev = mean_and_deviation(c, a)
         for k in (1.5, 2, 2.5):
             enter = np.where(c < mean - k * dev, 1, np.where(c > mean + k * dev, -1, 0))
             out.append(stateful(enter, c >= mean, c <= mean))
@@ -230,6 +231,11 @@ def score(market: dict[str, Any], refits: list[int]) -> tuple[Any, Any, Any]:
 # --- positions and results ------------------------------------------------------------------
 
 
+def recorded(hours: Any, begin: int) -> Any:
+    """Decisions that count: the first is the close at which hour `begin` opens."""
+    return hours[hours >= begin - 1]
+
+
 def exposures(
     hours: Any,
     points: Any,
@@ -257,9 +263,10 @@ def measure(market: dict[str, Any], w: Any, a: int, b: int) -> dict[str, Any]:
     ret = np.zeros_like(o)
     ret[:-1] = o[1:] / o[:-1] - 1
     ret[-1] = market["c"][-1] / o[-1] - 1
-    x = (w * ret - np.abs(np.diff(w, axis=0, prepend=0 * w[:1])) * COST - w * f).sum(1)[a:b]
+    fee = (np.abs(np.diff(w, axis=0, prepend=0 * w[:1])) * COST).sum(1)[a:b]
+    x = (w * ret - w * f).sum(1)[a:b] - fee
     held = w[a:b]
-    worst = np.where(held > 0, held * (low / o - 1)[a:b], held * (h / o - 1)[a:b]).sum(1)
+    worst = np.where(held > 0, held * (low / o - 1)[a:b], held * (h / o - 1)[a:b]).sum(1) - fee
     gross = np.abs(held).sum(1)
     dead = np.flatnonzero((gross > 0) & (1 + worst <= 0.02 * gross))
     if len(dead):
@@ -272,6 +279,8 @@ def measure(market: dict[str, Any], w: Any, a: int, b: int) -> dict[str, Any]:
         float((1 - equity / np.maximum.accumulate(np.r_[1, equity])[1:]).max()),
     )
     on, trades = np.flatnonzero(gross > 0), []
+    if len(dead):
+        on = on[on <= dead[0]]
     if len(on):
         for run in np.split(on, np.flatnonzero(np.diff(on) > 24) + 1):
             trades.append(float(np.prod(1 + x[run[0] : run[-1] + 2]) - 1))
@@ -312,6 +321,29 @@ def bybit(path: str) -> list[Any]:
     raise SystemExit(f"Bybit did not answer: {path}")
 
 
+def check_settlements(coin: str, times: list[int], start: int, stop: int) -> None:
+    """Stop unless the funding settlements in (start, stop] look complete. Both are 00:00 UTC.
+
+    Every schedule Bybit uses (1, 2, 4 or 8 hours) settles at 00, 08 and 16 UTC. A gap longer
+    than both of its neighbours is a hole in a faster schedule. A hole right where the schedule
+    changes cannot be told from the change itself.
+    """
+    step = 8 * HOUR_MS
+    problem = ""
+    if any(t % HOUR_MS or not start < t <= stop for t in times):
+        problem = "a settlement at an unexpected time"
+    elif len(set(times)) != len(times):
+        problem = "a repeated settlement"
+    elif not set(range(start + step, stop + 1, step)) <= set(times):
+        problem = "a missing 00/08/16 UTC settlement"
+    else:
+        gaps = np.diff([start, *sorted(times)])
+        if ((gaps[1:-1] > gaps[:-2]) & (gaps[1:-1] > gaps[2:])).any():
+            problem = "a hole between settlements"
+    if problem:
+        raise SystemExit(f"Bybit funding for {coin} has {problem}; nothing recorded")
+
+
 def add_new_days(market: dict[str, Any], end: int) -> dict[str, Any]:
     """Append whole UTC days up to hour `end` from Bybit's public endpoints."""
     first = len(market["c"])
@@ -328,13 +360,16 @@ def add_new_days(market: dict[str, Any], end: int) -> dict[str, Any]:
                 i = (int(row[0]) - start) // HOUR_MS
                 for j, k in enumerate("ohlc"):
                     new[k][i, q] = float(row[1 + j])
+        settled = []
         # 100 hours never holds more than 200 settlements, even at hourly funding
         for a in range(start, stop, 100 * HOUR_MS):
             b = min(a + 100 * HOUR_MS, stop)
             for item in bybit(f"funding/history?{base}&startTime={a + 1}&endTime={b}&limit=200"):
-                # settled at the end of the hour before its timestamp
-                i = round((int(item["fundingRateTimestamp"]) - start) / HOUR_MS) - 1
-                new["f"][i, q] += float(item["fundingRate"])
+                settled.append((int(item["fundingRateTimestamp"]), float(item["fundingRate"])))
+        check_settlements(coin, [t for t, _ in settled], start, stop)
+        for t, rate in settled:
+            # settled at the end of the hour before its timestamp
+            new["f"][(t - start) // HOUR_MS - 1, q] = rate
     if any(np.isnan(new[k]).any() for k in "ohlc"):
         raise SystemExit("Bybit returned missing hours; nothing recorded")
     return {k: np.r_[market[k], new[k]] for k in "ohlcf"} | {"live": market["live"]}
@@ -368,8 +403,8 @@ def main() -> None:
     print(
         f"{a.since} to {ORIGIN + np.timedelta64(end // 24 - 1, 'D')} ({(end - begin) // 24} days)"
     )
-    recent = hours[hours >= begin - 1]
-    print("decisions", len(recent), "| 97+ calls", int((points[recent] >= 97).sum()))
+    hours = recorded(hours, begin)
+    print("decisions", len(hours), "| 97+ calls", int((points[hours] >= 97).sum()))
     for name, (plan, coin_limit) in PLANS.items():
         w = exposures(hours, points, direction, plan, coin_limit)
         print(f"{name:22}", json.dumps(measure(market, w, begin, end)))
