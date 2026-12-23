@@ -1,0 +1,25 @@
+import numpy as np,sys,subprocess,os
+sys.argv=['x','real','0','1','1']; import fit
+F=fit.load('XRPUSDT'); X=np.load('../d116/XRPUSDT.npy',mmap_mode='r')[:200000*5].astype(float).reshape(-1,5,5); o,h,l=X[:,0,0],X[:,:,1].max(1),X[:,:,2].min(1)
+bad=n=0
+for c in fit.configs(24000)[:60]:
+    e=fit.signal(F,c); i,x,r=fit.trades(F,e,c); tp,sl,H=c[7:]; free=-1; T=[]
+    for j in np.flatnonzero(e[:199000]).tolist():
+        if j<free: continue
+        d=e[j]; E=o[j+1]; rr=None
+        for k in range(H):
+            b=j+1+k; hs=(l[b]<=E*(1-sl)) if d>0 else (h[b]>=E*(1+sl)); ht=(h[b]>=E*(1+tp)) if d>0 else (l[b]<=E*(1-tp))
+            if hs: rr=-sl-.0015; break
+            if ht: rr=tp-.00095; break
+        else: b=j+1+H; rr=d*(o[b]/E-1)-.0015
+        free=b; T.append((j,b,rr))
+    m=(i<199000); A=list(zip(i[m],x[m],r[m])); n+=len(T)
+    if len(A)!=len(T) or any(a[0]!=t[0] or a[1]!=t[1] or abs(a[2]-t[2])>1e-9 for a,t in zip(A,T)): bad+=1; print('MISMATCH',c,len(A),len(T))
+print('configs 60 trades',n,'mismatching configs',bad)
+os.makedirs('trunc',exist_ok=True); Y=np.load('../d116/XRPUSDT.npy',mmap_mode='r')[:1440*400]; np.save('trunc/XRPUSDT.npy',Y)
+subprocess.run([sys.executable,'prep.py','XRPUSDT','real','truncout','trunc'],check=True); Z=np.load('truncout/XRPUSDT.npz'); w=0
+for k in Z.files:
+    if k in('E','o','up','dn','LV'): continue
+    a,b=Z[k][:-300],F[k][:len(Z[k])-300]; d=np.nanmax(np.abs(a-b)); f=int((np.isnan(a)!=np.isnan(b)).sum()); w=max(w,d); 
+    if d>1e-3 or f: print('LOOKAHEAD?',k,d,f)
+print('largest feature difference after cutting the future',w)

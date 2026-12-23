@@ -1,0 +1,7 @@
+import numpy as np,json; from pick import rep,lev,mdd
+SY=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT']; O={}
+for d,win in(('real','full'),('real','dev'),('fake1','dev')):
+    Z=[np.load(f'climb_{d}_{win}_{s}.npz') for s in SY]; P,T,W=(np.array([z[k] for z in Z]) for k in('p','T','W')); b=1815 if win=='full' else 1096; k=[0,1,2,3]; L=lev(P[:,:b].mean(0)); r=dict(fit1x=rep(P,T,W,k,0,b,1.),fit=rep(P,T,W,k,0,b,L))
+    if win=='dev': r['next1x']=rep(P,T,W,k,b,1815,1.); r['next']=rep(P,T,W,k,b,1815,L)
+    O[d+'_'+win]=r; print(d,win); [print('  ',a,x) for a,x in r.items()]
+json.dump(O,open('climb.json','w'),indent=1)

@@ -1,0 +1,466 @@
+{
+ "full": {
+  "ok": 3701,
+  "positive": 5,
+  "single": {
+   "cfg": [
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "all",
+     "high",
+     "short",
+     0.01,
+     0.03,
+     288
+    ]
+   ],
+   "fit1x": {
+    "day": 0.005,
+    "win": 77.6,
+    "trades_day": 0.58,
+    "sharpe": 0.25,
+    "mdd": 19.0,
+    "total": 7.7,
+    "up_days": 16.4,
+    "ge1": 1.1,
+    "lev": 1.0
+   },
+   "fit": {
+    "day": 0.005,
+    "win": 77.6,
+    "trades_day": 0.58,
+    "sharpe": 0.25,
+    "mdd": 20.0,
+    "total": 8.1,
+    "up_days": 16.4,
+    "ge1": 1.1,
+    "lev": 1.05
+   }
+  },
+  "bundle": {
+   "cfg": [
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "all",
+     "high",
+     "short",
+     0.01,
+     0.03,
+     288
+    ],
+    [
+     "spk",
+     15,
+     4,
+     "against200h",
+     "all",
+     "all",
+     "short",
+     0.01,
+     0.05,
+     288
+    ],
+    [
+     "spk",
+     60,
+     2,
+     "none",
+     "8-16",
+     "low",
+     "short",
+     0.01,
+     0.05,
+     288
+    ],
+    [
+     "bb",
+     15,
+     3,
+     "against1d",
+     "16-24",
+     "all",
+     "both",
+     0.005,
+     0.05,
+     288
+    ],
+    [
+     "rsi2",
+     60,
+     5,
+     "against1d",
+     "16-24",
+     "high",
+     "long",
+     0.01,
+     0.03,
+     288
+    ],
+    [
+     "spk",
+     15,
+     3,
+     "against200h",
+     "8-16",
+     "all",
+     "short",
+     0.0075,
+     0.05,
+     288
+    ],
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "0-8",
+     "all",
+     "short",
+     0.01,
+     0.03,
+     288
+    ],
+    [
+     "ema",
+     5,
+     0,
+     "with1d",
+     "0-8",
+     "high",
+     "long",
+     0.015,
+     0.05,
+     288
+    ],
+    [
+     "ema",
+     15,
+     0,
+     "against1d",
+     "16-24",
+     "low",
+     "long",
+     0.005,
+     0.03,
+     96
+    ],
+    [
+     "spkmom",
+     60,
+     2,
+     "with1d",
+     "8-16",
+     "low",
+     "short",
+     0.01,
+     0.03,
+     288
+    ]
+   ],
+   "fit1x": {
+    "day": 0.001,
+    "win": 80.5,
+    "trades_day": 0.67,
+    "sharpe": 0.08,
+    "mdd": 7.9,
+    "total": 0.9,
+    "up_days": 57.9,
+    "ge1": 0.0,
+    "lev": 1.0
+   },
+   "fit": {
+    "day": 0.002,
+    "win": 80.5,
+    "trades_day": 0.67,
+    "sharpe": 0.08,
+    "mdd": 20.0,
+    "total": 1.6,
+    "up_days": 57.9,
+    "ge1": 0.1,
+    "lev": 2.66
+   }
+  }
+ },
+ "dev->2025-26": {
+  "ok": 3695,
+  "positive": 24,
+  "single": {
+   "cfg": [
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "0-8",
+     "low",
+     "long",
+     0.0075,
+     0.05,
+     96
+    ]
+   ],
+   "fit1x": {
+    "day": 0.009,
+    "win": 79.3,
+    "trades_day": 0.55,
+    "sharpe": 0.6,
+    "mdd": 6.2,
+    "total": 9.6,
+    "up_days": 13.8,
+    "ge1": 0.6,
+    "lev": 1.0
+   },
+   "fit": {
+    "day": 0.029,
+    "win": 79.3,
+    "trades_day": 0.55,
+    "sharpe": 0.6,
+    "mdd": 20.0,
+    "total": 31.5,
+    "up_days": 13.8,
+    "ge1": 6.6,
+    "lev": 3.37
+   },
+   "next1x": {
+    "day": -0.022,
+    "win": 71.7,
+    "trades_day": 0.51,
+    "sharpe": -1.36,
+    "mdd": 17.3,
+    "total": -15.0,
+    "up_days": 11.5,
+    "ge1": 0.4,
+    "lev": 1.0
+   },
+   "next": {
+    "day": -0.075,
+    "win": 71.7,
+    "trades_day": 0.51,
+    "sharpe": -1.36,
+    "mdd": 48.5,
+    "total": -43.8,
+    "up_days": 11.5,
+    "ge1": 5.7,
+    "lev": 3.37
+   }
+  },
+  "bundle": {
+   "cfg": [
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "0-8",
+     "low",
+     "long",
+     0.0075,
+     0.05,
+     96
+    ],
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "0-8",
+     "all",
+     "long",
+     0.01,
+     0.05,
+     288
+    ],
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "all",
+     "high",
+     "short",
+     0.01,
+     0.03,
+     288
+    ],
+    [
+     "rsi14",
+     60,
+     30,
+     "against200h",
+     "16-24",
+     "high",
+     "both",
+     0.0075,
+     0.05,
+     288
+    ],
+    [
+     "rsi14",
+     15,
+     30,
+     "with200h",
+     "13-21",
+     "all",
+     "short",
+     0.005,
+     0.03,
+     96
+    ],
+    [
+     "bb",
+     15,
+     2.5,
+     "against200h",
+     "0-8",
+     "low",
+     "short",
+     0.01,
+     0.03,
+     288
+    ],
+    [
+     "don55",
+     15,
+     0,
+     "against200h",
+     "0-8",
+     "all",
+     "both",
+     0.01,
+     0.05,
+     96
+    ],
+    [
+     "spk",
+     5,
+     3,
+     "with1d",
+     "16-24",
+     "low",
+     "short",
+     0.003,
+     0.05,
+     288
+    ],
+    [
+     "ema",
+     15,
+     0,
+     "against200h",
+     "0-8",
+     "low",
+     "both",
+     0.01,
+     0.05,
+     288
+    ],
+    [
+     "spk",
+     15,
+     4,
+     "against1d",
+     "all",
+     "high",
+     "short",
+     0.015,
+     0.05,
+     288
+    ]
+   ],
+   "fit1x": {
+    "day": 0.007,
+    "win": 80.4,
+    "trades_day": 0.75,
+    "sharpe": 0.82,
+    "mdd": 3.6,
+    "total": 7.9,
+    "up_days": 58.8,
+    "ge1": 0.0,
+    "lev": 1.0
+   },
+   "fit": {
+    "day": 0.042,
+    "win": 80.4,
+    "trades_day": 0.75,
+    "sharpe": 0.82,
+    "mdd": 20.0,
+    "total": 50.2,
+    "up_days": 58.8,
+    "ge1": 10.5,
+    "lev": 5.92
+   },
+   "next1x": {
+    "day": -0.023,
+    "win": 76.4,
+    "trades_day": 0.76,
+    "sharpe": -2.38,
+    "mdd": 16.0,
+    "total": -15.1,
+    "up_days": 52.7,
+    "ge1": 0.0,
+    "lev": 1.0
+   },
+   "next": {
+    "day": -0.134,
+    "win": 76.4,
+    "trades_day": 0.76,
+    "sharpe": -2.38,
+    "mdd": 65.3,
+    "total": -63.3,
+    "up_days": 52.7,
+    "ge1": 9.5,
+    "lev": 5.92
+   }
+  }
+ },
+ "wf12_single": {
+  "promised_day": 0.251,
+  "actual_day": -0.117,
+  "actual_day1x": -0.016,
+  "win": 69.0,
+  "sharpe": -0.91,
+  "mdd": 82.8,
+  "total": -79.8,
+  "up_quarters": "4/12",
+  "ge1": 20.1
+ },
+ "wf12_bundle": {
+  "promised_day": 0.367,
+  "actual_day": -0.254,
+  "actual_day1x": -0.029,
+  "win": 73.7,
+  "sharpe": -2.26,
+  "mdd": 95.8,
+  "total": -95.1,
+  "up_quarters": "2/12",
+  "ge1": 25.1
+ },
+ "wf24_single": {
+  "promised_day": 0.073,
+  "actual_day": -0.13,
+  "actual_day1x": -0.025,
+  "win": 79.3,
+  "sharpe": -1.38,
+  "mdd": 82.7,
+  "total": -79.8,
+  "up_quarters": "2/12",
+  "ge1": 7.3
+ },
+ "wf24_bundle": {
+  "promised_day": 0.142,
+  "actual_day": -0.192,
+  "actual_day1x": -0.021,
+  "win": 76.1,
+  "sharpe": -2.32,
+  "mdd": 90.3,
+  "total": -89.1,
+  "up_quarters": "3/12",
+  "ge1": 18.1
+ }
+}

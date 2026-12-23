@@ -1,0 +1,53 @@
+"""Choose on a fitting window, apply to the next window. argv: dirs..."""
+import sys,json,numpy as np
+from fit import configs
+C=configs(24000); Y0=np.datetime64('2022-01-01'); day=lambda s:int((np.datetime64(s)-Y0).astype(int))
+def load(d):
+    P=np.zeros((24000,1816),np.float32);T=np.zeros((24000,1816),np.float32);W=T.copy()
+    for q in range(12):
+        z=np.load(f'{d}/fit{q}.npz'); P[q::12]=z['P'];T[q::12]=z['T'];W[q::12]=z['W']
+    return P,T,W
+def mdd(x): e=np.cumprod(np.maximum(1+x,0)); return float((1-e/np.maximum.accumulate(np.r_[1,e])[1:]).max())
+def lev(x):
+    if mdd(10*x)<=.2: return 10.
+    a,b=0.,10.
+    for _ in range(40):
+        m=(a+b)/2
+        if mdd(m*x)<=.2: a=m
+        else: b=m
+    return a
+def choose(P,T,W,a,b):
+    p=P[:,a:b]; t=T[:,a:b].sum(1); w=W[:,a:b].sum(1)/np.maximum(t,1); ok=(w>=.7)&(t>=.5*(b-a)); s=p.mean(1)/np.maximum(p.std(1),1e-9)*365**.5; s[~ok]=-99; o=np.argsort(-s); k=[]
+    for i in o[:3000]:
+        if s[i]<=-99: break
+        if all(np.corrcoef(p[i],p[j])[0,1]<.7 for j in k): k.append(int(i))
+        if len(k)==10: break
+    return k,int(ok.sum()),int((ok&(s>0)).sum()),s
+def rep(P,T,W,k,a,b,L):
+    x=P[k][:,a:b].mean(0)*L; t=T[k][:,a:b].sum(); w=W[k][:,a:b].sum(); e=np.cumprod(np.maximum(1+x,0)); n=b-a
+    return dict(day=round(float(x.mean())*100,3),win=round(float(w/max(t,1))*100,1),trades_day=round(float(t/n/len(k)),2),sharpe=round(float(x.mean()/max(x.std(),1e-9)*365**.5),2),mdd=round(mdd(x)*100,1),total=round(float(e[-1]-1)*100,1),up_days=round(float((x>0).mean())*100,1),ge1=round(float((x>=.01).mean())*100,1),lev=round(L,2))
+def run(d):
+    P,T,W=load(d); out={}; END=1815
+    def both(name,a,b,c=None,e=None):
+        k,ok,pos,s=choose(P,T,W,a,b); print(f'[{d}] {name}: win>=70% configs {ok}, profitable {pos}',flush=True); r=dict(ok=ok,positive=pos)
+        for nm,kk in(('single',k[:1]),('bundle',k)):
+            if not kk: continue
+            L=lev(P[kk][:,a:b].mean(0)); r[nm]=dict(cfg=[C[i] for i in kk],fit1x=rep(P,T,W,kk,a,b,1.),fit=rep(P,T,W,kk,a,b,L)); print('  ',nm,'FIT 1x',r[nm]['fit1x']); print('  ',nm,'FIT lev',r[nm]['fit'])
+            if c is not None: r[nm]['next1x']=rep(P,T,W,kk,c,e,1.); r[nm]['next']=rep(P,T,W,kk,c,e,L); print('  ',nm,'NEXT 1x',r[nm]['next1x']); print('  ',nm,'NEXT lev',r[nm]['next'])
+        out[name]=r; return k
+    k=both('full',0,END); print('   top',[C[i] for i in k[:3]])
+    k=both('dev->2025-26',0,day('2025-01-01'),day('2025-01-01'),END); print('   top',[C[i] for i in k[:3]])
+    edges=[day(f'{y}-{m:02d}-01') for y in(2024,2025,2026) for m in(1,4,7,10)]+[END]
+    for months,nd in((12,365),(24,730)):
+        for nm,n in(('single',1),('bundle',10)):
+            X=[];X1=[];Fi=[];t=w=0;qs=0
+            for a,b in zip(edges[:-1],edges[1:]):
+                k,ok,pos,s=choose(P,T,W,a-nd,a); k=k[:n]
+                if not k or s[k[0]]<=0: X.append(np.zeros(b-a));X1.append(np.zeros(b-a)); continue
+                f=P[k][:,a-nd:a].mean(0); L=lev(f); x=P[k][:,a:b].mean(0); X.append(L*x);X1.append(x);Fi.append(float(L*f.mean())); t+=T[k][:,a:b].sum();w+=W[k][:,a:b].sum(); qs+=x.sum()>0
+            x=np.concatenate(X);x1=np.concatenate(X1);e=np.cumprod(np.maximum(1+x,0)); r=dict(promised_day=round(np.mean(Fi)*100,3),actual_day=round(float(x.mean())*100,3),actual_day1x=round(float(x1.mean())*100,3),win=round(float(w/max(t,1))*100,1),sharpe=round(float(x.mean()/x.std()*365**.5),2),mdd=round(mdd(x)*100,1),total=round(float(e[-1]-1)*100,1),up_quarters=f'{int(qs)}/{len(edges)-1}',ge1=round(float((x>=.01).mean())*100,1)); out[f'wf{months}_{nm}']=r; print(f'[{d}] walk {months}m {nm}',r,flush=True)
+    a,b=0,day('2025-01-01'); tt=T[:,a:b].sum(1); win=W[:,a:b].sum(1)/np.maximum(tt,1); s=P[:,a:b].mean(1); s2=P[:,b:END].mean(1); g=(win>=.7)&(tt>=.5*b)
+    print('  all win>=70% configs: fit-period day mean',round(float(s[g].mean())*100,4),'next',round(float(s2[g].mean())*100,4),'| profitable in fit',int((s[g]>0).sum()),'of which also next',int(((s2>0)&(s>0)&g).sum()))
+    json.dump(out,open(f'pick_{d}.json','w'),indent=1,default=str)
+if __name__=='__main__':
+    for d in sys.argv[1:]: run(d)

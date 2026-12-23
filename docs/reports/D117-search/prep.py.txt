@@ -1,0 +1,32 @@
+"""5m arrays, first-passage bars for every TP/SL level, and signal features. argv: symbol world(real|fakeN) outdir"""
+import sys,os,numpy as np; from slib import ema,rm,rs,hh,rsi
+sym,world,out=sys.argv[1:4]; SRC=sys.argv[4]; np.seterr(all='ignore')
+X=np.load(f'{SRC}/{sym}.npy').astype(np.float64); n=len(X)//5; Y=X[:n*5].reshape(n,5,5); o,h,l,c,v=Y[:,0,0],Y[:,:,1].max(1),Y[:,:,2].min(1),Y[:,-1,3],Y[:,:,4].sum(1)
+if world!='real':
+    g=np.random.default_rng(int(world[4:])); k=g.permutation(n) if len(sys.argv)<6 else None   # the same order for every coin keeps their co-movement
+    r=np.log(c/o)[k];uh=np.log(h/o)[k];dl=np.log(l/o)[k];v=v[k]; lc=np.cumsum(r)+np.log(o[0]); lo=np.r_[np.log(o[0]),lc[:-1]]; o,c,h,l=np.exp(lo),np.exp(lc),np.exp(lo+uh),np.exp(lo+dl)
+TP=(.003,.005,.0075,.01,.015,.02,.03); SL=(.005,.01,.015,.02,.03,.05); H=288; LV=sorted(set(TP)|set(SL)); m=n-1
+E=o[1:]                       # entry i -> open of bar i+1
+up=np.full((len(LV),m),999,np.int16); dn=up.copy()
+hp=np.r_[h[1:],np.full(H,-np.inf)]; lp=np.r_[l[1:],np.full(H,np.inf)]
+mu=np.full(m,-np.inf); md=np.full(m,np.inf); U=[E*(1+x) for x in LV]; D=[E*(1-x) for x in LV]
+for k in range(H):
+    np.maximum(mu,hp[k:k+m],out=mu); np.minimum(md,lp[k:k+m],out=md)
+    for j in range(len(LV)):
+        up[j][(mu>=U[j])&(up[j]==999)]=k; dn[j][(md<=D[j])&(dn[j]==999)]=k
+def agg(tf):
+    q=tf//5; z=n//q; return q,o[:z*q:q],h[:z*q].reshape(z,q).max(1),l[:z*q].reshape(z,q).min(1),c[q-1:z*q:q],v[:z*q].reshape(z,q).sum(1)
+def spread(x,q,ev=True):
+    y=np.full(n,np.nan,np.float32); i=np.arange(len(x))*q+q-1; y[i]=x; return y
+F={}
+for tf in(5,15,60):
+    q,O,Hh,L,C,V=agg(tf); d=1440//tf; R=np.diff(np.log(C),prepend=np.log(C[0]))
+    F[f'rsi2_{tf}']=spread(rsi(C,2),q); F[f'rsi14_{tf}']=spread(rsi(C,14),q)
+    F[f'bb_{tf}']=spread((C-rm(C,20))/np.maximum(rs(C,20),1e-12),q)
+    F[f'spk_{tf}']=spread(R/np.maximum(np.r_[np.nan,rs(R,d)[:-1]],1e-9),q)
+    for w in(20,55): a=np.r_[np.nan,hh(Hh,w)[:-1]];b=np.r_[np.nan,-hh(-L,w)[:-1]]; F[f'don{w}_{tf}']=spread(np.where(C>a,1,np.where(C<b,-1,0)),q)
+    s=np.sign(ema(C,9)-ema(C,21)); F[f'ema_{tf}']=spread(np.where(np.r_[0,s[1:]!=s[:-1]]==1,s,0),q)
+d=288; z=n//d*d; tp=((h+l+c)/3)[:z].reshape(-1,d); vv=v[:z].reshape(-1,d)+1e-9; w=(np.cumsum(tp*vv,1)/np.cumsum(vv,1)).ravel(); r5=np.diff(np.log(c),prepend=np.log(c[0])); sd=rs(r5,d*5)*d**.5
+F['vwap']=np.r_[(c[:z]/w-1)/np.maximum(sd[:z],1e-9),np.full(n-z,np.nan)].astype(np.float32)
+F['t200h']=np.sign(c-ema(c,2400)).astype(np.float32); F['t1d']=np.sign(c-ema(c,288)).astype(np.float32); s1=rs(r5,288); F['volr']=(s1/np.maximum(rm(np.nan_to_num(s1),288*30),1e-12)).astype(np.float32)
+os.makedirs(out,exist_ok=True); np.savez(f'{out}/{sym}.npz',E=E,o=o,up=up,dn=dn,LV=np.array(LV),**F); print(sym,world,n)
