@@ -88,7 +88,12 @@ def input_document(
     else:
         result |= {
             "population": [
-                {"contract": c.text(), "delist": x.delist, "source": x.source}
+                {
+                    "contract": c.text(),
+                    "begin": x.begin,
+                    "delist": x.delist,
+                    "source": x.source,
+                }
                 for c, x in inputs.contracts.items()
             ],
             "reference": None if inputs.reference is None else inputs.reference.body(),
@@ -114,7 +119,7 @@ def registration(
     return {
         "schema": SCHEMA,
         "market": market.name,
-        "rule": {"id": RULE_ID, "common_hash": COMMON_HASH, "merge_commit": COMMON_COMMIT},
+        "rule": {"id": RULE_ID, "common_hash": COMMON_HASH, "documents_commit": COMMON_COMMIT},
         "code": {"commit": commit, "objects": dict(code)},
         "environment": dict(env),
         "inputs": inputs,
@@ -135,7 +140,7 @@ def check_static(
     if registered["rule"] != {
         "id": RULE_ID,
         "common_hash": COMMON_HASH,
-        "merge_commit": COMMON_COMMIT,
+        "documents_commit": COMMON_COMMIT,
     }:
         raise ValueError("registration names other common rules")
     if registered["code"]["objects"] != dict(code):

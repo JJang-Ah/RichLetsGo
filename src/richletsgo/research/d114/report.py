@@ -20,6 +20,7 @@ from .specs import Spec
 from .study import Inputs, Outcome
 
 SURVIVAL = "현재 살아 있는 코인만 써서 성적이 실제보다 좋게 나올 수 있음(생존 편향)"
+UNPROVEN = "입력을 확인하지 못한 종목 {}개를 빼서 실제와 다를 수 있음"
 DEMO = "통과해도 코인 실거래 전에 추가 데모 검증을 거친다."
 AT_FREEZE = "입력 동결 시각 F의 상태를 과거 전체에 적용한 탐색이다."
 LIMITS = (
@@ -44,12 +45,13 @@ def share(part: Decimal | int, whole: Decimal | int) -> Decimal | None:
     return Decimal(part) / Decimal(whole) if whole else None
 
 
-def warnings(market: Market) -> list[str]:
-    return [SURVIVAL, AT_FREEZE, DEMO] if market.name == "coin" else []
+def warnings(market: Market, excluded: int = 0) -> list[str]:
+    coin = [SURVIVAL, AT_FREEZE, DEMO] if market.name == "coin" else []
+    return [*coin, UNPROVEN.format(excluded)] if excluded else coin
 
 
 def body(inputs: Inputs, outcome: Outcome, run: Mapping[str, Any]) -> Row:
-    """`run` carries registration, code and time facts from the run device."""
+    """`run` carries registration, exclusion, code and time facts from the run device."""
     with localcontext(CONTEXT):
         trades = sorted(
             (t for f in outcome.followed.values() for t in f.trades), key=gate1.trade_order
@@ -58,7 +60,7 @@ def body(inputs: Inputs, outcome: Outcome, run: Mapping[str, Any]) -> Row:
         return {
             "market": market.name,
             "verdict": outcome.verdict,
-            "warnings": warnings(market),
+            "warnings": warnings(market, len(run["excluded_unproven"])),
             "identity": {
                 "rule_id": RULE_ID,
                 "common_hash": COMMON_HASH,
@@ -552,6 +554,7 @@ def summary(report: Mapping[str, Any]) -> str:
     lines += [
         f"- 규칙 {report['identity']['rule_id']}, 공통 해시 `{report['identity']['common_hash']}`",
         f"- 입력 등록 `{report['identity'].get('registration_sha256')}`",
+        f"- 입력 미입증 제외 {len(report['identity']['excluded_unproven'])}건",
         "",
         "## 관문 1",
         "",
@@ -597,7 +600,7 @@ def files(inputs: Inputs, outcome: Outcome, run: Mapping[str, Any]) -> dict[str,
 
 def undecided(market: Market, reason: str, run: Mapping[str, Any]) -> dict[str, str]:
     """An input error during the only run is a result too: undecided, with nothing filled in."""
-    notes = warnings(market)
+    notes = warnings(market, len(run["excluded_unproven"]))
     report = {
         "market": market.name,
         "verdict": gate1.UNDECIDED,

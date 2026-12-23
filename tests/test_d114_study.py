@@ -172,7 +172,7 @@ def open_gate(monkeypatch):
     monkeypatch.setattr(study.gate1, "judge", judge)
 
 
-FACTS = {"registration_sha256": "r", "runs": 1}
+FACTS = {"registration_sha256": "r", "runs": 1, "excluded_unproven": {}}
 
 
 def rows(text):
@@ -243,6 +243,15 @@ def test_coin_report_always_opens_with_the_survivorship_warning(tmp_path, open_g
     assert body["closed_stocks"] is None
     head = texts["D114-coin-result.md"].split("## ")[0]
     assert "판정" in head and report.SURVIVAL in head and report.DEMO in head
+    assert "입력 미입증 제외 0건" in texts["D114-coin-result.md"]
+    dropped = FACTS | {"excluded_unproven": {"linear:SYNGONEUSDT:1": "no resumption notice"}}
+    for texts in (
+        report.files(inputs, study.run(inputs), dropped),
+        report.undecided(TINY_COIN, "x", dropped),
+    ):
+        assert report.UNPROVEN.format(1) in texts["D114-coin-result.md"].split("## ")[0]
+        found = json.loads(texts["D114-coin-result.json"])["identity"]["excluded_unproven"]
+        assert found == dropped["excluded_unproven"]
     broken = report.undecided(TINY_COIN, "x", FACTS)
     assert report.SURVIVAL in broken["D114-coin-result.md"]
     assert json.loads(broken["D114-coin-result.json"])["gate1"] is None

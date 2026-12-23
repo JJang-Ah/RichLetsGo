@@ -7,7 +7,7 @@ from typing import Any
 from richletsgo.backtest.codec import digest
 from richletsgo.research.d98.boundaries import design_contracts
 
-from .rules import SEAL, InputError
+from .rules import SEAL, SNAPSHOT_AT, InputError
 
 
 @dataclass(frozen=True, order=True)
@@ -25,10 +25,16 @@ class Contract:
     asset: str  # normalized base asset for coins, the contract itself for stocks
     delist: int | None = None
     source: str = "instruments"
+    start: int = 0  # first traded hour, when later than the listing time
 
     def __post_init__(self) -> None:
         if self.delist is not None and self.delist <= self.id.launch:
             raise InputError(f"{self.id.text()} ends before it starts")
+
+    @property
+    def begin(self) -> int:
+        """History counts from here; the identity stays the listing time."""
+        return max(self.id.launch, self.start)
 
     def alive(self, at: int) -> bool:
         return self.id.launch <= at and (self.delist is None or at < self.delist)
@@ -58,8 +64,10 @@ def stock_population(
     closed: list[dict[str, Any]],
     snapshot: list[dict[str, Any]],
     past: Iterable[Contract],
+    excluded: Iterable[ContractId] = (),
 ) -> dict[ContractId, Contract]:
     """Every US stock round ever listed, from metadata plus announced earlier rounds."""
+    known = {ContractId(r["symbol"], int(r["launchTime"])) for r in snapshot if is_us_stock(r)}
     result: dict[ContractId, Contract] = {}
     for status, rows in (("Trading", trading), ("Closed", closed)):
         for row in rows:
@@ -75,11 +83,21 @@ def stock_population(
             _add(result, stock_contract(row, delist))
     for contract in past:
         _add(result, contract)
-    known = {ContractId(r["symbol"], int(r["launchTime"])) for r in snapshot if is_us_stock(r)}
-    if missing := sorted(known - set(result)):
-        raise InputError(f"preserved contracts disappeared: {[m.text() for m in missing]}")
     _check_rounds(result.values())
-    return dict(sorted(result.items()))
+    dropped = set(excluded)
+    refuse_unknown(dropped, known | set(result))
+    if missing := sorted(known - set(result) - dropped):
+        raise InputError(f"preserved contracts disappeared: {[m.text() for m in missing]}")
+    result = {i: c for i, c in sorted(result.items()) if i not in dropped}
+    if new := sorted(i for i, c in result.items() if c.alive(SNAPSHOT_AT) and i not in known):
+        raise InputError(f"no US stocks in the preserved list: {[m.text() for m in new]}")
+    return result
+
+
+def refuse_unknown(excluded: Iterable[ContractId], candidates: Iterable[ContractId]) -> None:
+    """A mistyped exclusion must stop here instead of silently leaving the contract in."""
+    if unknown := sorted(set(excluded) - set(candidates)):
+        raise InputError(f"excluded contracts are no candidates: {[m.text() for m in unknown]}")
 
 
 def is_us_stock(row: dict[str, Any]) -> bool:

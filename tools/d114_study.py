@@ -148,6 +148,7 @@ def run(
             device.check_inputs(registered, document, store.identity("frozen"))
             facts = {
                 "registration_sha256": digest(registered),
+                "excluded_unproven": {c.text(): why for c, why in inputs.evidence.excluded.items()},
                 "inputs_sha256": registered["inputs_sha256"],
                 "code_commit": commit,
                 "started_at": report.iso(time.time_ns() // 10**6),

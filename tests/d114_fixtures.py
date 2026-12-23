@@ -147,6 +147,7 @@ def table(market, bundle_sha256="b", **rows):
         "funding_changes": [],
         "past_contracts": [],
         "no_copies": [],
+        "excluded": [],
         **rows,
     }
 

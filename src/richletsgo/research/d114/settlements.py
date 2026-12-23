@@ -32,11 +32,15 @@ def check_settlements(
     evidence: Evidence,
     changes: list[FundingChange],
     relevant: list[Span],
+    auto: Span = (0, 0),
 ) -> tuple[list[Problem], list[Problem]]:
     """(problems, notes) near `relevant`. Notes list what was accepted without exact proof.
 
     Each span sees only the settlements and the notices before its own end, so nothing later can
     change the verdict on an earlier span. History before its start is kept.
+
+    During `auto` the exchange changed intervals without notices. A notice then proves only its
+    first two settlements, and one from before `auto` only the time before it.
     """
     problems: list[Problem] = []
     notes: list[Problem] = []
@@ -44,7 +48,9 @@ def check_settlements(
         settled = [t for t in times if t < span[1]]
         known = [c for c in changes if c.effective < span[1]]
         for total, found in zip(
-            (problems, notes), _check_span(settled, contract, evidence, known, span), strict=True
+            (problems, notes),
+            _check_span(settled, contract, evidence, known, span, auto),
+            strict=True,
         ):
             total += [entry for entry in found if entry not in total]
     return problems, notes
@@ -56,6 +62,7 @@ def _check_span(
     evidence: Evidence,
     changes: list[FundingChange],
     span: Span,
+    auto: Span,
 ) -> tuple[list[Problem], list[Problem]]:
     start, end = span
     cuts = [cut_of(c) for c in changes]
@@ -64,7 +71,10 @@ def _check_span(
     gaps = _gaps(free)
     previous = (free[-1], min(gaps[-2:])) if gaps else None
     for i, (change, cut) in enumerate(zip(changes, cuts, strict=True)):
-        stop = min([end, *cuts[i + 1 : i + 2]])
+        limit = min([end, *cuts[i + 1 : i + 2]])
+        stop = limit
+        if change.effective < auto[1]:
+            stop = min(limit, max(auto[0], change.first + change.interval + 1))
         first = change.first + ceil_to(max(start - DAY - change.first, 0), change.interval)
         due = set(range(first, stop, change.interval))
         actual = {t for t in times if max(start - DAY, cut) <= t < stop}
@@ -85,6 +95,14 @@ def _check_span(
         if change.first < stop:
             whole = (stop - 1 - change.first) // change.interval
             previous = change.first + whole * change.interval, change.interval
+        if max(start, stop) < limit:
+            free = [t for t in times if change.first <= t < limit]
+            rest = max(start, stop), end
+            found, noted = _estimated(free, contract, evidence, rest, limit, stop)
+            problems += found
+            notes += noted
+            if gaps := _gaps(free):
+                previous = free[-1], min(gaps[-2:])
     return problems, notes
 
 
@@ -99,15 +117,19 @@ def _estimated(
     evidence: Evidence,
     span: Span,
     limit: int | None,
+    ruled: int = 0,
 ) -> tuple[list[Problem], list[Problem]]:
-    """`times` holds nothing at or after the end of the span, nor after `limit`."""
+    """`times` holds nothing at or after the end of the span, nor after `limit`.
+
+    Gaps ending before `ruled` were already checked against a notice and only serve as neighbours.
+    """
     problems: list[Problem] = []
     notes: list[Problem] = []
     gaps = _gaps(times)
     outlier = -2
     for i, gap in enumerate(gaps):
         start, end = times[i], times[i + 1]
-        if not _near(span, start, end):
+        if end < ruled or not _near(span, start, end):
             continue
         before = gaps[i - 1] if i else None
         after = gaps[i + 1] if i + 1 < len(gaps) else None

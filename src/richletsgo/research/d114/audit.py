@@ -87,17 +87,17 @@ def compare_hours(
 
 
 def missing_grade_hours(
-    contract: ContractId, evaluated: Iterable[Span], candles: Candles, evidence: Evidence
+    contract: Contract, evaluated: Iterable[Span], candles: Candles, evidence: Evidence
 ) -> list[Problem]:
     """D99 reads [H-31d, H-1d) at every signal, also after the weekly list was made."""
     problems = []
     for start, end in evaluated:
-        first = max(start - 31 * DAY, ceil_to(contract.launch, HOUR))
-        have = candles(contract, first, end - DAY)
+        first = max(start - 31 * DAY, ceil_to(contract.begin, HOUR))
+        have = candles(contract.id, first, end - DAY)
         problems += [
-            problem("missing_d98_hour", contract, at)
+            problem("missing_d98_hour", contract.id, at)
             for at in range(first, end - DAY, HOUR)
-            if at not in have and not evidence.halted(contract, at, at + HOUR)
+            if at not in have and not evidence.halted(contract.id, at, at + HOUR)
         ]
     return problems
 
@@ -249,7 +249,7 @@ def audit_inputs(
         counts["halted_trade5"] += halted
         if candles is not None:
             found, compared = compare_hours(store, contract_id, spans, candles)
-            problems += found + missing_grade_hours(contract_id, evaluated, candles, evidence)
+            problems += found + missing_grade_hours(contract, evaluated, candles, evidence)
             counts += compared
         for index, segment in enumerate(market.segments):
             # Read and judged window by window: never one query or gap over the sealed range.
@@ -259,7 +259,9 @@ def audit_inputs(
             times = settlements(contract_id, segment.data)
             known = evidence.funding_changes.get(contract_id, [])
             changes = window_changes(known, market.segments, index)
-            found, noted = check_settlements(times, contract_id, evidence, changes, near)
+            found, noted = check_settlements(
+                times, contract_id, evidence, changes, near, market.auto
+            )
             problems += found
             notes += noted
             due = [t for t in times if any(a <= t < b for a, b in near)]
@@ -286,6 +288,7 @@ def audit_inputs(
         "funding_notes": notes,
         "counts": dict(sorted(counts.items())),
         "contracts": len(weeks),
+        "later_starts": {c.text(): x.start for c, x in contracts.items() if x.start > c.launch},
         "data_hash": store.data_hash(),
     }
     return {"body": body, "sha256": digest(body)}

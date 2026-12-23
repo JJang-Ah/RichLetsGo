@@ -7,7 +7,7 @@ from typing import Any
 
 from .contracts import Contract, ContractId
 from .evidence import Evidence
-from .rules import DAY, HOUR, MIN_TURNOVER, InputError, Market
+from .rules import DAY, HOUR, MIN_TURNOVER, InputError, Market, ceil_to
 
 Hourly = Callable[[ContractId, int, int], dict[int, str]]
 
@@ -28,6 +28,25 @@ def month_turnover(
             raise InputError(f"{contract.text()} has negative turnover at {hour}")
         total += value
     return total
+
+
+def first_hours(
+    market: Market, contracts: Iterable[Contract], hourly: Hourly
+) -> dict[ContractId, int]:
+    """First traded hour of contracts whose listing time precedes their first bar.
+
+    Only the unbroken gap from the listing itself, inside one allowed window, is history that does
+    not exist yet. Any later missing hour stays an error unless a halt was announced.
+    """
+    result = {}
+    for contract in contracts:
+        listed = ceil_to(contract.id.launch, HOUR)
+        for segment in market.segments:
+            if segment.data[0] <= listed < segment.data[1]:
+                hours = hourly(contract.id, listed, min(listed + 30 * DAY, segment.data[1]))
+                if hours and min(hours) > listed:
+                    result[contract.id] = min(hours)
+    return result
 
 
 def weekly_lists(
@@ -72,7 +91,7 @@ def _ineligible(contract: Contract, week: int, evidence: Evidence) -> str | None
     if evidence.halted(contract.id, week, week + 1):
         return "halted"
     # The listing day itself is partial, so all 30 UTC days must start after listing.
-    if contract.id.launch > week - 30 * DAY:
+    if contract.begin > week - 30 * DAY:
         return "short_history"
     return None
 

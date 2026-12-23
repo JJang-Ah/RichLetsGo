@@ -50,6 +50,7 @@ from richletsgo.research.d114.rules import (
     HOUR,
     RULE_FILES,
     SEAL,
+    SNAPSHOT_AT,
     STOCK,
     WEEK,
     InputError,
@@ -57,7 +58,7 @@ from richletsgo.research.d114.rules import (
     epoch,
     verify_rules,
 )
-from richletsgo.research.d114.selection import weekly_lists
+from richletsgo.research.d114.selection import first_hours, weekly_lists
 from richletsgo.research.d114.settlements import check_settlements, window_changes
 from richletsgo.research.d114.store import Store, plain
 
@@ -291,11 +292,11 @@ class Clock:
         return self.now
 
 
-def coin_setup(*rows, closed=()):
+def coin_setup(*rows, closed=(), launch=OLD):
     exchange = Exchange(TINY_COIN)
     exchange.trading, exchange.closed = list(rows), list(closed)
     source = pool(
-        ("SYNAUSDT", OLD, "SYNA", None),
+        ("SYNAUSDT", launch, "SYNA", None),
         ("SYNBUSDT", OLD, "SYNB", None),
         ("SYNOLDUSDT", OLD, "SYNOLD", W),
         ("SYNJUDGEUSDT", OLD, "SYNJUDGE", None, "JUDGMENT"),
@@ -441,6 +442,56 @@ def test_stock_population_keeps_rounds_apart_and_never_guesses():
             stock_population(*args)
 
 
+def excluded(contract, reason="no official source"):
+    return {
+        "symbol": contract.symbol,
+        "launch": contract.launch,
+        "notice": "searched",
+        "reason": reason,
+    }
+
+
+def test_unproven_stocks_leave_before_the_lists_and_only_by_name():
+    moved, joined = stock("SYNOLDUSDT", SNAPSHOT_AT - DAY), stock("SYNNEWUSDT", SNAPSHOT_AT - DAY)
+    kept = stock("SYNXUSDT", SNAPSHOT_AT - DAY)
+    ids = [ContractId(s, SNAPSHOT_AT - DAY) for s in ("SYNOLDUSDT", "SYNNEWUSDT", "SYNXUSDT")]
+    found = stock_population([joined, kept], [], [moved, kept], [], ids[:2])
+    assert list(found) == ids[2:]
+    with pytest.raises(InputError, match="disappeared"):
+        stock_population([joined, kept], [], [moved, kept], [], ids[1:2])
+    with pytest.raises(InputError, match="no US stocks in the preserved list"):
+        stock_population([joined, kept], [], [moved, kept], [], ids[:1])
+    with pytest.raises(InputError, match="no candidates"):
+        stock_population([kept], [], [kept], [], [ContractId("SYNXUSDT", 1)])
+    # Listed after the preserved list: nothing to compare, nothing to exclude.
+    later = stock("SYNLATEUSDT", SNAPSHOT_AT + DAY)
+    assert len(stock_population([later, kept], [], [kept], [])) == 2
+
+
+def test_an_unproven_coin_is_never_asked_for_and_the_next_one_moves_up(tmp_path):
+    exchange, api, source = coin_setup(item("SYNAUSDT"), item("SYNBUSDT"))
+    store = Store(tmp_path / "d114-coin.sqlite", TINY_COIN)
+    taken = metadata.coin_bundle(api, source, Clock())
+    store.save_document("bundle", taken)
+    proof = evidence(TINY_COIN, digest(taken), excluded=[excluded(A)])
+    assert proof.excluded == {A: "no official source"}
+    d98 = FakeD98({"SYNAUSDT": "900000", "SYNBUSDT": "400000"})
+    found = pipeline.population(store, proof)
+    assert names(pipeline.select(store, found, proof, d98)["weeks"][0]) == ["SYNBUSDT"]
+    exchange.calls.clear()
+    pipeline.collect_selected(Collector(store, api), api._transport, found, proof, d98)
+    assert {q["symbol"] for _, q in exchange.calls} == {"SYNBUSDT"}
+    with pytest.raises(InputError, match="no candidates"):
+        metadata.coin_contracts(taken, [ContractId("SYNZUSDT", OLD)])
+    store.close()
+
+
+@pytest.mark.parametrize("rows", [[excluded(A), excluded(A)], [excluded(A, " ")]])
+def test_an_exclusion_needs_one_reason(rows):
+    with pytest.raises(InputError, match="exactly one"):
+        evidence(TINY_COIN, excluded=rows)
+
+
 # --- weekly lists ----------------------------------------------------------------------------
 
 
@@ -535,6 +586,34 @@ def test_missing_hour_needs_an_announced_halt():
     assert lists({"SYNAUSDT": "300000"}, proof=at_open)["rejected"] == {"halted": 1}
 
 
+def test_hours_between_listing_and_first_bar_are_short_history_not_a_gap():
+    launch, first = W - 33 * DAY + 60_000, W - 31 * DAY
+    young = ContractId("SYNAUSDT", launch)
+
+    def values(opened, hole=None):
+        return hourly({"SYNAUSDT": lambda t: None if t < opened or t == hole else "300000"})
+
+    def starts(get, owner=young):
+        return first_hours(TINY_COIN, contracts(owner).values(), get)
+
+    assert starts(values(0)) == {}
+    assert starts(values(first)) == {young: first}
+    assert starts(values(first, first + HOUR)) == {young: first}  # only the unbroken head
+    # Listed before the allowed window: an absent head cannot be told from a lost one.
+    assert starts(values(first), ContractId("SYNAUSDT", START - HOUR)) == {}
+
+    def week(opened, hole=None):
+        get = values(opened, hole)
+        found = [Contract(young, "a", start=starts(get).get(young, 0))]
+        return weekly_lists(TINY_COIN, found, get, evidence(TINY_COIN))[0]
+
+    assert names(week(first)) == ["SYNAUSDT"]
+    assert names(week(W - 30 * DAY)) == ["SYNAUSDT"]
+    assert week(W - 30 * DAY + HOUR)["rejected"] == {"short_history": 1}
+    with pytest.raises(InputError, match="unproven missing hour"):
+        week(first, W - 5 * DAY)
+
+
 # --- collection and audit --------------------------------------------------------------------
 
 
@@ -571,6 +650,30 @@ def test_coin_pipeline_prices_only_selected_contracts_and_resumes(tmp_path):
         store.save_document("other", {})
     with pytest.raises(ValueError, match="frozen"):
         store.put("trade5", A, [], "page", {})
+    store.close()
+
+
+def test_a_later_first_bar_is_saved_with_the_lists_and_used_by_every_step(tmp_path):
+    launch, first = W - 36 * DAY, W - 30 * DAY
+    _, api, source = coin_setup(item("SYNAUSDT", launch), item("SYNBUSDT"), launch=launch)
+    store = Store(tmp_path / "d114-coin.sqlite", TINY_COIN)
+    taken = metadata.coin_bundle(api, source, Clock())
+    store.save_document("bundle", taken)
+    proof = evidence(TINY_COIN, digest(taken))
+    d98 = FakeD98({"SYNAUSDT": "400000", "SYNBUSDT": "100"})
+    d98.absent = set(range(launch, first, HOUR))
+    whole = d98.turnover
+    d98.turnover = lambda *a: {t: v for t, v in whole(*a).items() if t not in d98.absent}
+    result = pipeline.select(store, pipeline.population(store, proof), proof, d98)
+    assert result["first_hours"] == [{"symbol": "SYNAUSDT", "launch": launch, "first": first}]
+    found = pipeline.population(store, proof)
+    young = ContractId("SYNAUSDT", launch)
+    assert found[young].begin == first and found[young].id == young
+    collector = Collector(store, api)
+    pipeline.collect_selected(collector, api._transport, found, proof, d98)
+    body = pipeline.audit(store, found, proof, d98)["body"]
+    assert (body["status"], body["problems"]) == ("READY", [])
+    assert body["later_starts"] == {young.text(): first}
     store.close()
 
 
@@ -1254,3 +1357,49 @@ def test_command_refuses_unmerged_or_foreign_code(monkeypatch):
     package.__file__ = str(ROOT / "elsewhere/__init__.py")
     with pytest.raises(SystemExit, match="not from this checkout"):
         tool.require_merged(ROOT)
+
+
+# --- intervals changed by the exchange without notices ---------------------------------------
+
+
+def automatic(gaps, auto, *changes, last=1):
+    times = times_from([8, *gaps])  # one more old settlement, so the old interval is proven
+    proof = evidence(funding_changes=list(changes))
+    known = window_changes(proof.funding_changes[A], COIN.segments, 0)
+    span = (W, times[-1] + last * HOUR)
+    return check_settlements(times, A, proof, known, [span], auto)
+
+
+def test_a_notice_ends_where_automatic_intervals_begin():
+    notice = change(W + 16 * HOUR, 4, W + 20 * HOUR)
+    gaps = [8, 4, 4, 4, 4, 1, 1, 1, 1]
+    ruled, _ = automatic(gaps, (0, 0), notice)
+    assert {k for k, _ in offsets(ruled)} == {"funding_unexpected"}
+    # Automatic from hour 28: the later hourly settlements are estimated and listed.
+    assert automatic(gaps, (W + 28 * HOUR, W + 9 * DAY), notice)[0] == []
+    # Before that moment the notice still rules exactly.
+    found, _ = automatic([8, 4, 8, 4, 4], (W + 32 * HOUR, W + 9 * DAY), notice)
+    assert ("funding_missing", 24) in offsets(found)
+
+
+def test_a_notice_inside_the_automatic_period_proves_two_settlements():
+    auto = (W, W + 9 * DAY)
+    notice = change(W + 16 * HOUR, 4, W + 20 * HOUR)
+    assert automatic([8, 4, 4, 1, 1, 1], auto, notice)[0] == []
+    found, _ = automatic([8, 8, 4, 4], auto, notice)
+    assert ("funding_missing", 20) in offsets(found)
+    found, _ = automatic([8, 4, 8, 4, 4], auto, notice)
+    assert ("funding_missing", 24) in offsets(found)
+    # A real gap afterwards is still an error, and so is a lost end.
+    assert offsets(automatic([8, 4, 4, 4, 8, 4, 4], auto, notice)[0]) == [("funding_gap", 28)]
+    assert offsets(automatic([8, 4, 4, 4], auto, notice, last=9)[0]) == [("funding_tail", 28)]
+
+
+def test_a_notice_at_the_end_of_the_automatic_period_rules_again():
+    auto = (W, W + 32 * HOUR)
+    inside = change(W + 16 * HOUR, 4, W + 20 * HOUR)
+    fixed = change(W + 32 * HOUR, 8, W + 40 * HOUR)
+    assert automatic([8, 4, 4, 4, 4, 8, 8, 8], auto, inside, fixed)[0] == []
+    found, _ = automatic([8, 4, 4, 4, 4, 8, 8, 4, 4], auto, inside, fixed)
+    assert offsets(found) == [("funding_unexpected", 52)]
+    assert COIN.auto[0] == epoch("2025-10-30T08:00") and STOCK.auto[1] == epoch("2026-08-07T16:00")
