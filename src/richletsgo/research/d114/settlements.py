@@ -21,9 +21,9 @@ def problem(kind: str, contract: ContractId, at: int, **extra: int) -> Problem:
 def window_changes(
     changes: Iterable[FundingChange], segments: tuple[Segment, ...], index: int
 ) -> list[FundingChange]:
-    """A notice from before the seal proves nothing after it: later changes may be sealed."""
+    """Notices of one window. One from before the seal proves nothing after it, nor the reverse."""
     floor = segments[index - 1].data[1] if index else 0
-    return [c for c in changes if c.effective >= floor]
+    return [c for c in changes if floor <= c.effective < segments[index].data[1]]
 
 
 def check_settlements(
@@ -33,36 +33,55 @@ def check_settlements(
     changes: list[FundingChange],
     relevant: list[Span],
 ) -> tuple[list[Problem], list[Problem]]:
-    """(problems, notes) near `relevant`. Notes list what was accepted without exact proof."""
+    """(problems, notes) near `relevant`. Notes list what was accepted without exact proof.
+
+    Each span sees only the notices effective before its own end, so a later notice can never
+    change the verdict on an earlier span.
+    """
+    problems: list[Problem] = []
+    notes: list[Problem] = []
+    for span in relevant:
+        known = [c for c in changes if c.effective < span[1]]
+        for total, found in zip(
+            (problems, notes), _check_span(times, contract, evidence, known, span), strict=True
+        ):
+            total += [entry for entry in found if entry not in total]
+    return problems, notes
+
+
+def _check_span(
+    times: list[int],
+    contract: ContractId,
+    evidence: Evidence,
+    changes: list[FundingChange],
+    span: Span,
+) -> tuple[list[Problem], list[Problem]]:
+    start, end = span
     cuts = [_cut(c) for c in changes]
     free = [t for t in times if not cuts or t < cuts[0]]
-    problems, notes = _estimated(free, contract, evidence, relevant, cuts[0] if cuts else None)
+    problems, notes = _estimated(free, contract, evidence, span, cuts[0] if cuts else None)
     gaps = _gaps(free)
     previous = (free[-1], min(gaps[-2:])) if gaps else None
-    for i, change in enumerate(changes):
-        stop = cuts[i + 1] if i + 1 < len(cuts) else None
-        due: set[int] = set()
-        actual: set[int] = set()
-        for start, end in relevant:
-            end = end if stop is None else min(end, stop)
-            first = change.first + ceil_to(max(start - DAY - change.first, 0), change.interval)
-            due.update(range(first, end, change.interval))
-            actual.update(t for t in times if max(start - DAY, cuts[i]) <= t < end)
+    for i, (change, cut) in enumerate(zip(changes, cuts, strict=True)):
+        stop = min([end, *cuts[i + 1 : i + 2]])
+        first = change.first + ceil_to(max(start - DAY - change.first, 0), change.interval)
+        due = set(range(first, stop, change.interval))
+        actual = {t for t in times if max(start - DAY, cut) <= t < stop}
         for at in sorted(due - actual):
             found = notes if evidence.halted(contract, at, at + 1) else problems
             found.append(problem("funding_missing", contract, at))
         problems += [problem("funding_unexpected", contract, t) for t in sorted(actual - due)]
+        # The hand-over is compared only up to the end of the span.
+        until = min(change.first, end)
         if previous is not None:
             last, step = previous
-            if change.first - last > max(step, change.interval) and _near(
-                relevant, last, change.first
-            ):
+            if until - last > max(step, change.interval) and _near(span, last, until):
                 step = min(step, change.interval)
-                halted = _halted(evidence, contract, range(last + step, change.first, step))
+                halted = _halted(evidence, contract, range(last + step, until, step))
                 (notes if halted else problems).append(
-                    problem("funding_gap", contract, last, end=change.first)
+                    problem("funding_gap", contract, last, end=until)
                 )
-        if stop is not None and change.first < stop:
+        if change.first < stop:
             whole = (stop - 1 - change.first) // change.interval
             previous = change.first + whole * change.interval, change.interval
     return problems, notes
@@ -77,7 +96,7 @@ def _estimated(
     times: list[int],
     contract: ContractId,
     evidence: Evidence,
-    relevant: list[Span],
+    span: Span,
     limit: int | None,
 ) -> tuple[list[Problem], list[Problem]]:
     problems: list[Problem] = []
@@ -86,7 +105,7 @@ def _estimated(
     outlier = -2
     for i, gap in enumerate(gaps):
         start, end = times[i], times[i + 1]
-        if not _near(relevant, start, end):
+        if not _near(span, start, end):
             continue
         before = gaps[i - 1] if i else None
         after = gaps[i + 1] if i + 1 < len(gaps) else None
@@ -110,15 +129,13 @@ def _estimated(
             notes.append(problem("interval_estimated", contract, start, end=end))
         else:
             problems.append(problem("funding_gap", contract, start, end=end))
-    for start, end in relevant:
-        edge = end if limit is None else min(end, limit)
-        if start >= edge:
-            continue
-        known = [t for t in times if t < edge]
-        if not known or known[0] > start:
-            problems.append(problem("funding_head", contract, start, end=edge))
-        if not known or times[-1] >= edge:
-            continue
+    edge = span[1] if limit is None else min(span[1], limit)
+    if span[0] >= edge:
+        return problems, notes
+    known = [t for t in times if t < edge]
+    if not known or known[0] > span[0]:
+        problems.append(problem("funding_head", contract, span[0], end=edge))
+    if known and times[-1] < edge:
         recent = _gaps(known)[-2:]
         due = range(known[-1] + min(recent), edge, min(recent)) if recent else None
         if due is None or (due and not _halted(evidence, contract, due)):
@@ -132,8 +149,8 @@ def _gaps(times: list[int]) -> list[int]:
     return [b - a for a, b in zip(times, times[1:], strict=False)]
 
 
-def _near(relevant: list[Span], start: int, end: int) -> bool:
-    return any(a - DAY < end and start < b for a, b in relevant)
+def _near(span: Span, start: int, end: int) -> bool:
+    return span[0] - DAY < end and start < span[1]
 
 
 def _halted(evidence: Evidence, contract: ContractId, due: range) -> bool:

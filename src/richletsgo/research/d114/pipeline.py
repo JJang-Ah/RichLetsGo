@@ -143,13 +143,8 @@ def audit(
             {ContractId(r["symbol"], int(r["launchTime"])): r for r in listed}
             for listed in ((*saved["trading"], *saved["closed"]), snapshot)
         )
-        tiers = {ContractId(r["symbol"], r["launch"]): r for r in saved["tiers"]}
-        # The risk table is keyed by symbol only, so an earlier round cannot be asked for.
-        named = {c.symbol for c in rows}
-        for contract in contracts:
-            if contract not in rows and contract.symbol in named:
-                tiers[contract] = {"rows": [], "refused": "symbol names a later round"}
-        specs = {c: (rows.get(c), tiers.get(c)) for c in contracts}
+        tiers = metadata.risk_tables(saved, contracts)
+        specs = {c: (rows.get(c), tiers[c]) for c in contracts}
     report = audit_inputs(
         store.market,
         store,

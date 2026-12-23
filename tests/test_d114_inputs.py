@@ -695,6 +695,54 @@ def test_stock_pipeline_keeps_an_ended_contract_and_lists_its_substitutes(tmp_pa
     assert [p.name for p in tmp_path.iterdir()] == ["d114-stock.sqlite"]
 
 
+@pytest.mark.parametrize("newest_first", [True, False])
+def test_a_risk_table_belongs_to_the_latest_closed_round_only(tmp_path, newest_first):
+    old, new = ContractId("SYNAUSDT", OLD), ContractId("SYNAUSDT", W + 4 * DAY)
+    rounds = [
+        stock("SYNAUSDT", OLD, "Closed", W + 3 * DAY),
+        stock("SYNAUSDT", new.launch, "Closed", W + 6 * DAY),
+    ]
+    exchange = Exchange(TINY_STOCK)
+    exchange.closed = rounds[::-1] if newest_first else rounds
+    guard, api = client(exchange, TINY_STOCK)
+    store = Store(tmp_path / "d114-stock.sqlite", TINY_STOCK)
+    taken = metadata.stock_bundle(api, guard, Clock())
+    assert sum(tail == "risk-limit" for tail, _ in exchange.calls) == 1
+    answers = {r["launch"]: (len(r["rows"]), r["refused"]) for r in taken["tiers"]}
+    assert answers == {OLD: (0, "symbol names a later round"), new.launch: (1, None)}
+    store.save_document("bundle", taken)
+    proof = evidence(TINY_STOCK, digest(taken))
+    found = pipeline.population(store, proof, [])
+    collector = Collector(store, api)
+    pipeline.collect_hourly(collector, guard, found)
+    pipeline.select(store, found, proof)
+    pipeline.collect_selected(collector, guard, found, proof)
+    entry = {"contract": old.text(), "item": "risk_tiers"}
+    report = pipeline.audit(store, found, proof, snapshot=[])["body"]
+    assert (report["status"], report["gate2_inputs"]) == ("READY", "UNDECIDED")
+    assert report["gate2_problems"] == [{"kind": "unproven_absence", **entry}]
+    searched = evidence(
+        TINY_STOCK,
+        digest(taken),
+        no_copies=[{"symbol": old.symbol, "launch": OLD, "notice": "log", "item": "risk_tiers"}],
+    )
+    report = pipeline.audit(store, found, searched, snapshot=[])["body"]
+    assert (report["status"], report["gate2_inputs"]) == ("READY", "READY")
+    assert report["closed_stock_substitutes"] == [{"kind": "missing_spec", **entry}]
+    store.close()
+
+
+def test_rounds_known_only_from_notices_are_ordered_by_listing_time():
+    listed, table_ = ContractId("SYNAUSDT", W), {"rows": [{}], "refused": None}
+    saved = {"tiers": [{"symbol": "SYNAUSDT", "launch": W, **table_}]}
+    earlier, later = ContractId("SYNAUSDT", OLD), ContractId("SYNAUSDT", W + DAY)
+    found = metadata.risk_tables(saved, [earlier, listed])
+    assert found[earlier] == metadata.LATER_ROUND and found[listed]["rows"] == [{}]
+    # The listed round is not the latest one, so the symbol's answer is not proven to be its own.
+    found = metadata.risk_tables(saved, [listed, later])
+    assert found == {listed: metadata.LATER_ROUND, later: None}
+
+
 def test_stock_list_change_around_f_stops():
     exchange = Exchange(TINY_STOCK)
     exchange.trading = [stock("SYNAUSDT")]
@@ -833,8 +881,79 @@ def test_a_notice_before_the_seal_is_not_carried_over_it():
     early = row(published=0, effective=SEAL[0] - DAY, interval=HOUR, first=SEAL[0] - DAY)
     late = row(published=SEAL[1], effective=SEAL[1] + DAY, interval=HOUR, first=SEAL[1] + DAY)
     known = evidence(STOCK, funding_changes=[early, late]).funding_changes[A]
-    assert window_changes(known, STOCK.segments, 0) == known
+    assert window_changes(known, STOCK.segments, 0) == known[:1]
     assert window_changes(known, STOCK.segments, 1) == known[1:]
+
+
+def audited_funding(times, spans, changes):
+    """Both steps the audit runs for the first stock window."""
+    proof = evidence(STOCK, funding_changes=changes)
+    known = window_changes(proof.funding_changes.get(A, []), STOCK.segments, 0)
+    return check_settlements(times, A, proof, known, spans)
+
+
+@pytest.mark.parametrize("step", [8, 4])  # complete, and with every other settlement missing late
+def test_a_notice_after_the_checked_span_changes_nothing(step):
+    seal = SEAL[0]
+    after_seal = row(published=SEAL[1], effective=SEAL[1] + DAY, interval=HOUR, first=SEAL[1] + DAY)
+    times = list(range(seal - 8 * DAY, seal, 8 * HOUR))
+    if step == 4:
+        times = sorted({*times, *range(seal - 8 * DAY, seal - 2 * DAY, 4 * HOUR)})
+        times.remove(seal - 5 * DAY)
+    spans = [(seal - 7 * DAY, seal)]
+    plain_result = audited_funding(times, spans, [])
+    assert (plain_result == ([], [])) == (step == 8)
+    assert audited_funding(times, spans, [after_seal]) == plain_result
+    # Same window, but after the last selected week, whether or not later data was collected.
+    end = seal - 4 * DAY
+    for known in (times, [t for t in times if t < end]):
+        expected = audited_funding(known, [(seal - 7 * DAY, end)], [])
+        for effective in (end, end + DAY):
+            later = row(published=W, effective=effective, interval=HOUR, first=effective)
+            found = audited_funding(known, [(seal - 7 * DAY, end)], [later])
+            assert found == expected
+
+
+def test_a_notice_between_two_selected_weeks_leaves_the_first_one_alone():
+    start = SEAL[0] - 28 * DAY
+    middle = start + 10 * DAY
+    old = list(range(start - 2 * DAY, middle, 8 * HOUR))
+    new = list(range(middle, start + 21 * DAY, HOUR))
+    spans = [(start, start + 7 * DAY), (start + 14 * DAY, start + 21 * DAY)]
+    changed = row(published=W, effective=middle, interval=HOUR, first=middle)
+    assert audited_funding(old + new, spans, [changed]) == ([], [])
+    # A hole in the first week is found with or without the notice, and exactly once.
+    hole = [t for t in old if t != start + 3 * DAY] + new
+    for changes in ([], [changed]):
+        found = audited_funding(hole, spans, changes)[0]
+        assert [(p["kind"], p["at"]) for p in found] == [
+            ("funding_gap", start + 71 * HOUR - 7 * HOUR)
+        ]
+    # A hole in the second week is still judged by the notice.
+    late = [t for t in old + new if t != start + 15 * DAY]
+    found = audited_funding(late, spans, [changed])[0]
+    assert [(p["kind"], p["at"]) for p in found] == [("funding_missing", start + 15 * DAY)]
+
+
+def test_a_notice_effective_before_the_span_still_rules_it():
+    start = SEAL[0] - 14 * DAY
+    early = row(published=W, effective=start - 9 * DAY, interval=HOUR, first=start - 9 * DAY)
+    times = [t for t in range(start - 9 * DAY, SEAL[0], HOUR) if t % (2 * HOUR) == 0]
+    spans = [(start, start + 7 * DAY)]
+    assert audited_funding(times, spans, []) == ([], [])
+    assert {p["kind"] for p in audited_funding(times, spans, [early])[0]} == {"funding_missing"}
+
+
+def test_a_change_whose_first_settlement_falls_after_the_span_is_compared_up_to_its_end():
+    end = SEAL[0] - DAY
+    spans = [(end - 7 * DAY, end)]
+    times = list(range(end - 8 * DAY, end, 8 * HOUR))
+    for effective, problems in ((end - 8 * HOUR, 0), (end - 32 * HOUR, 1)):
+        changed = row(published=W, effective=effective, interval=8 * HOUR, first=end + 4 * HOUR)
+        known = [t for t in times if t <= effective]
+        found = audited_funding(known, spans, [changed])[0]
+        assert len(found) == problems
+        assert all(p["end"] == end for p in found)
 
 
 # --- closed stock substitutes ----------------------------------------------------------------

@@ -1,6 +1,6 @@
 """Metadata evidence taken as one unit around the input freeze time F."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from richletsgo.backtest.codec import digest
@@ -22,6 +22,8 @@ Clock = Callable[[], int]
 State = tuple[str, int]  # status and end time (0 = none)
 # Every documented status. Anything else, null and blank included, is unknown, not "not Trading".
 STATUSES = frozenset({"PreLaunch", "PendingOpen", "Trading", "Delivering", "Closed"})
+# The risk table is keyed by symbol only and answers for the latest round, never an earlier one.
+LATER_ROUND: dict[str, Any] = {"rows": [], "refused": "symbol names a later round"}
 CLASS = ("symbolType", "marketRegion", "contractType", "quoteCoin", "settleCoin")
 
 
@@ -138,15 +140,12 @@ def stock_bundle(client: Client, guard: Guard, clock: Clock) -> dict[str, Any]:
         raise InputError("a Trading stock is past its end time")
     us = {status: [r for r in rows if _maybe_us(r)] for status, rows in lists.items()}
     guard.allow_metadata(r["symbol"] for rows in us.values() for r in rows)
-    trading = {r["symbol"] for r in us["Trading"]}
+    latest = _latest(_id(r) for rows in lists.values() for r in rows)
     tiers = []
-    for status, rows in us.items():
+    for rows in us.values():
         for row in rows:
-            if status == "Closed" and row["symbol"] in trading:
-                # The endpoint is keyed by symbol and would answer for the current round.
-                answer: dict[str, Any] = {"rows": [], "refused": "symbol names a later round"}
-            else:
-                answer = client.tiers(row["symbol"])
+            later = int(row["launchTime"]) < latest[row["symbol"]]
+            answer = LATER_ROUND if later else client.tiers(row["symbol"])
             tiers.append({"symbol": row["symbol"], "launch": int(row["launchTime"]), **answer})
             _in_time(first, clock())
     freeze = clock()
@@ -184,6 +183,30 @@ def _states(status: str, rows: list[dict[str, Any]]) -> set[tuple[str, ...]]:
     if len(result) != len(rows):
         raise InputError("duplicate instrument in one list")
     return result
+
+
+def _id(row: dict[str, Any]) -> ContractId:
+    return ContractId(row["symbol"], int(row["launchTime"]))
+
+
+def _latest(ids: Iterable[ContractId]) -> dict[str, int]:
+    result: dict[str, int] = {}
+    for contract in ids:
+        result[contract.symbol] = max(contract.launch, result.get(contract.symbol, 0))
+    return result
+
+
+def risk_tables(
+    bundle: dict[str, Any], contracts: Iterable[ContractId]
+) -> dict[ContractId, dict[str, Any] | None]:
+    """The table of each stock contract itself; None when the exchange was never asked.
+
+    Rounds known only from notices count too: an answer belongs to the latest round alone.
+    """
+    contracts = list(contracts)
+    asked = {ContractId(r["symbol"], r["launch"]): r for r in bundle["tiers"]}
+    latest = _latest([*asked, *contracts])
+    return {c: LATER_ROUND if c.launch < latest[c.symbol] else asked.get(c) for c in contracts}
 
 
 def stock_contracts(
