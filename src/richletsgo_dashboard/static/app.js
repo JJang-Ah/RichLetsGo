@@ -10,8 +10,18 @@ function refreshOverview() {
       renderBand(data.tone, data.pause_reasons);
       for (const el of document.querySelectorAll("[data-field]")) {
         const key = el.getAttribute("data-field");
-        if (key === "trader") el.textContent = "Trader " + data.trader;
-        else if (Object.prototype.hasOwnProperty.call(data, key)) el.textContent = data[key];
+        if (key === "today_pnl") {
+          el.classList.toggle("up", data.today_pnl.startsWith("+"));
+          el.classList.toggle("down", data.today_pnl.startsWith("-") && data.today_pnl !== "-");
+        }
+        if (key === "pause" && el.classList.contains("pill")) {
+          el.className = "pill pause-" + data.pause_state.toLowerCase();
+        }
+        if (key === "trader") {
+          el.textContent = "Trader " + data.trader;
+          el.classList.toggle("ok", data.trader === "연결됨");
+          el.classList.toggle("off", data.trader !== "연결됨");
+        } else if (Object.prototype.hasOwnProperty.call(data, key)) el.textContent = data[key];
       }
     })
     .catch(() => {});
