@@ -28,7 +28,7 @@ TOP = {
     "funding_changes",
     "past_contracts",
     "no_copies",
-    "reclassified",
+    "excluded",
 }
 FIELDS: dict[str, dict[str, type]] = {
     "halts": {"start": int, "end": int},
@@ -36,7 +36,7 @@ FIELDS: dict[str, dict[str, type]] = {
     "funding_changes": {"published": int, "effective": int, "interval": int, "first": int},
     "past_contracts": {"delist": int, "type": str, "region": str},
     "no_copies": {"item": str},
-    "reclassified": {"type": str, "region": str},
+    "excluded": {"reason": str},
 }
 TIMES = ("start", "end", "effective", "published", "first", "delist")
 
@@ -59,8 +59,8 @@ class Evidence:
     past: tuple[Contract, ...] = ()
     # Items for which every preserved copy of that contract was searched without success.
     no_copies: dict[ContractId, frozenset[str]] = field(default_factory=dict)
-    # Preserved US stocks that the exchange now lists under another class.
-    reclassified: frozenset[ContractId] = frozenset()
+    # Contracts whose inputs no official source proves, with the reason (common rules section 2).
+    excluded: dict[ContractId, str] = field(default_factory=dict)
 
     def halted(self, contract: ContractId, start: int, end: int) -> bool:
         """True only when an announced halt covers all of [start, end)."""
@@ -98,7 +98,7 @@ def parse_evidence(value: dict[str, Any], market: Market) -> Evidence:
     changes: dict[ContractId, list[FundingChange]] = {}
     past = []
     no_copies: dict[ContractId, frozenset[str]] = {}
-    moved = set()
+    excluded: dict[ContractId, str] = {}
     for kind, types in FIELDS.items():
         for row in value[kind]:
             contract = _checked(kind, row, types, market)
@@ -115,8 +115,10 @@ def parse_evidence(value: dict[str, Any], market: Market) -> Evidence:
                 )
             elif kind == "no_copies":
                 no_copies[contract] = no_copies.get(contract, frozenset()) | {row["item"]}
-            elif kind == "reclassified":
-                moved.add(contract)
+            elif kind == "excluded":
+                if contract in excluded or not row["reason"].strip():
+                    raise InputError(f"{contract.text()} needs exactly one exclusion reason")
+                excluded[contract] = row["reason"]
             else:
                 past.append(Contract(contract, contract.text(), row["delist"], "notice"))
     return Evidence(
@@ -127,7 +129,7 @@ def parse_evidence(value: dict[str, Any], market: Market) -> Evidence:
         {k: sorted(v, key=lambda c: (c.effective, c.published)) for k, v in changes.items()},
         tuple(past),
         no_copies,
-        frozenset(moved),
+        dict(sorted(excluded.items())),
     )
 
 
@@ -163,13 +165,6 @@ def _checked(kind: str, row: dict[str, Any], types: dict[str, type], market: Mar
         raise InputError("invalid funding interval change")
     if kind == "no_copies" and (market.name != "stock" or row["item"] not in ITEMS):
         raise InputError("missing copies are recorded per item for US stocks only")
-    if kind == "reclassified" and (
-        market.name != "stock"
-        or not row["type"]
-        or not row["region"]
-        or (row["type"], row["region"]) == ("stock", "US")
-    ):
-        raise InputError("a reclassified US stock needs its new class")
     if kind == "past_contracts" and (
         market.name != "stock" or row["type"] != "stock" or row["region"] != "US"
     ):

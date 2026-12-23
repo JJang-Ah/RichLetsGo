@@ -28,7 +28,7 @@ def population(
     metadata.check_binding(saved, evidence)
     store.bind("evidence", evidence.sha256)
     if store.market.name == "coin":
-        contracts = metadata.coin_contracts(saved)
+        contracts = metadata.coin_contracts(saved, evidence.excluded)
     elif snapshot is None:
         raise ValueError("stock population needs the preserved 2026-11-10 list")
     else:

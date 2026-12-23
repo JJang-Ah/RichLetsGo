@@ -442,28 +442,54 @@ def test_stock_population_keeps_rounds_apart_and_never_guesses():
             stock_population(*args)
 
 
-def test_stock_class_changes_follow_the_nearer_preserved_list():
-    late = epoch("2026-10-27")
-    joined, moved = stock("SYNNEWUSDT", epoch("2026-07-13")), ContractId("SYNOLDUSDT", late)
-    preserved = [stock("SYNOLDUSDT", late)]
-    found = stock_population([joined], [], preserved, [], [moved])
-    # A stock today that was none on 2026-11-10 has no stock history before that list.
-    assert [(c.id.symbol, c.begin) for c in found.values()] == [("SYNNEWUSDT", SNAPSHOT_AT)]
-    lists_ = weekly_lists(STOCK, found.values(), hourly({"SYNNEWUSDT": "300000"}), evidence(STOCK))
-    picked = [row["week"] for row in lists_ if row["selected"]]
-    assert picked == [w for s, w in STOCK.weeks() if s is STOCK.segments[1]]
+def excluded(contract, reason="no official source"):
+    return {
+        "symbol": contract.symbol,
+        "launch": contract.launch,
+        "notice": "searched",
+        "reason": reason,
+    }
+
+
+def test_unproven_stocks_leave_before_the_lists_and_only_by_name():
+    moved, joined = stock("SYNOLDUSDT", SNAPSHOT_AT - DAY), stock("SYNNEWUSDT", SNAPSHOT_AT - DAY)
+    kept = stock("SYNXUSDT", SNAPSHOT_AT - DAY)
+    ids = [ContractId(s, SNAPSHOT_AT - DAY) for s in ("SYNOLDUSDT", "SYNNEWUSDT", "SYNXUSDT")]
+    found = stock_population([joined, kept], [], [moved, kept], [], ids[:2])
+    assert list(found) == ids[2:]
     with pytest.raises(InputError, match="disappeared"):
-        stock_population([joined], [], preserved, [])
-    with pytest.raises(InputError, match="not missing"):
-        stock_population([stock("SYNOLDUSDT", late)], [], preserved, [], [moved])
-    early = ContractId("SYNOLDUSDT", epoch("2026-05-01"))
-    with pytest.raises(InputError, match="evaluated week"):
-        stock_population([], [], [stock("SYNOLDUSDT", early.launch)], [], [early])
-    entry = {"symbol": "SYNOLDUSDT", "launch": late, "notice": "n", "type": "ETF", "region": "US"}
-    assert evidence(STOCK, reclassified=[entry]).reclassified == {moved}
-    for market, change_ in ((STOCK, {"type": "stock"}), (STOCK, {"type": ""}), (COIN, {})):
-        with pytest.raises(InputError):
-            evidence(market, reclassified=[entry | change_])
+        stock_population([joined, kept], [], [moved, kept], [], ids[1:2])
+    with pytest.raises(InputError, match="no US stocks in the preserved list"):
+        stock_population([joined, kept], [], [moved, kept], [], ids[:1])
+    with pytest.raises(InputError, match="no candidates"):
+        stock_population([kept], [], [kept], [], [ContractId("SYNXUSDT", 1)])
+    # Listed after the preserved list: nothing to compare, nothing to exclude.
+    later = stock("SYNLATEUSDT", SNAPSHOT_AT + DAY)
+    assert len(stock_population([later, kept], [], [kept], [])) == 2
+
+
+def test_an_unproven_coin_is_never_asked_for_and_the_next_one_moves_up(tmp_path):
+    exchange, api, source = coin_setup(item("SYNAUSDT"), item("SYNBUSDT"))
+    store = Store(tmp_path / "d114-coin.sqlite", TINY_COIN)
+    taken = metadata.coin_bundle(api, source, Clock())
+    store.save_document("bundle", taken)
+    proof = evidence(TINY_COIN, digest(taken), excluded=[excluded(A)])
+    assert proof.excluded == {A: "no official source"}
+    d98 = FakeD98({"SYNAUSDT": "900000", "SYNBUSDT": "400000"})
+    found = pipeline.population(store, proof)
+    assert names(pipeline.select(store, found, proof, d98)["weeks"][0]) == ["SYNBUSDT"]
+    exchange.calls.clear()
+    pipeline.collect_selected(Collector(store, api), api._transport, found, proof, d98)
+    assert {q["symbol"] for _, q in exchange.calls} == {"SYNBUSDT"}
+    with pytest.raises(InputError, match="no candidates"):
+        metadata.coin_contracts(taken, [ContractId("SYNZUSDT", OLD)])
+    store.close()
+
+
+@pytest.mark.parametrize("rows", [[excluded(A), excluded(A)], [excluded(A, " ")]])
+def test_an_exclusion_needs_one_reason(rows):
+    with pytest.raises(InputError, match="exactly one"):
+        evidence(TINY_COIN, excluded=rows)
 
 
 # --- weekly lists ----------------------------------------------------------------------------

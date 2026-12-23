@@ -11,6 +11,7 @@ from .contracts import (
     coin_pool,
     ids_digest,
     is_us_stock,
+    refuse_unknown,
     stock_population,
 )
 from .evidence import Evidence
@@ -122,14 +123,19 @@ def _status(row: dict[str, Any]) -> str:
     return status
 
 
-def coin_contracts(bundle: dict[str, Any]) -> dict[ContractId, Contract]:
-    return {
+def coin_contracts(
+    bundle: dict[str, Any], excluded: Iterable[ContractId] = ()
+) -> dict[ContractId, Contract]:
+    result = {
         ContractId(r["symbol"], r["launch"]): Contract(
             ContractId(r["symbol"], r["launch"]), r["asset"]
         )
         for r in bundle["contracts"]
         if r["included"]
     }
+    dropped = set(excluded)
+    refuse_unknown(dropped, result)
+    return {i: c for i, c in result.items() if i not in dropped}
 
 
 def stock_bundle(client: Client, guard: Guard, clock: Clock) -> dict[str, Any]:
@@ -213,7 +219,7 @@ def stock_contracts(
     bundle: dict[str, Any], snapshot: list[dict[str, Any]], evidence: Evidence
 ) -> dict[ContractId, Contract]:
     return stock_population(
-        bundle["trading"], bundle["closed"], snapshot, evidence.past, evidence.reclassified
+        bundle["trading"], bundle["closed"], snapshot, evidence.past, evidence.excluded
     )
 
 

@@ -1,4 +1,4 @@
-"""Frozen D114-common-v2 boundaries. Changing any value needs a new rule version first."""
+"""Frozen D114-common-v3 boundaries. Changing any value needs a new rule version first."""
 
 import hashlib
 import subprocess
@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 
-RULE_ID = "D114-common-v2"
-COMMON_HASH = "1ed626ffc39bbd3348a53141db09e1f08cbb20e1287dccd4938947affbb4175f"
+RULE_ID = "D114-common-v3"
+COMMON_HASH = "efab9d2944716d5907d0ef4ae5900b838389381e48148287ebfc4fdcbc83da0c"
 RULE_FILES = (
     "docs/reports/D114-common-rules.md",
     "docs/tasks/M2-14-d114-weekly-intraday.md",
 )
-COMMON_COMMIT = "58436fbfefe5ca375628e82dbc45dddd852e3ef2"  # merge of the v2 documents (PR #120)
+COMMON_COMMIT = "672a02ad069c67313d9b236e8891bad97191e478"  # the v3 documents (PR #123)
 MINUTE = 60_000
 FIVE = 5 * MINUTE
 HOUR = 60 * MINUTE
