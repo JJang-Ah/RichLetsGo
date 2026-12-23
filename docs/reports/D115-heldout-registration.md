@@ -30,3 +30,8 @@
     b1213f7621ae446446a2d12a421ae6e69a055c9e18e344b4364be97b13cdee28 *heldout_fetch.py
     42eaaad82bfb2790ef9dbee2c3501cd175a4d711399d2ce5645ee916c91f200f *heldout_build.py
     e0a307646548b3860a81e925dea574a6af7ac1880e76e217c7e5516a664dfc73 *heldout_judge.py
+
+## 수집 점검 (계산 전 추가)
+
+- 418개 모두 수집. 누락 0.288%, 잘못된 가격 0. 누락은 거래 기록이 전혀 없는 계약 2개(자격 0일) 때문이다. 자격이 있는 날 가운데 펀딩 정산이 없는 날은 0이다.
+- 수집 코드만 한 줄 고쳤다: 정산 수가 200의 배수일 때 잘못된 다음 쪽을 요청하던 오류. 규칙·판정 코드는 등록 그대로다. 새 heldout_fetch.py: bac5eba61b18e9ebb48e79438c879f11ae48e9072065fb941e26649cfb46beeb
