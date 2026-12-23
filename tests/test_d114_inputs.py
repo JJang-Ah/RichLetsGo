@@ -755,6 +755,39 @@ def test_halts_extend_only_the_coin_preparation():
     assert first == TINY_STOCK.segments[0].data[0]
 
 
+def test_stock_bars_absent_before_the_first_trade_stop_nothing(tmp_path):
+    launch, hour = W - 35 * DAY - 60_000, W - 35 * DAY
+
+    def run(folder, traded):
+        """The hourly bar exists from `hour`, five-minute bars only from the first trade."""
+        exchange = Exchange(TINY_STOCK)
+        exchange.trading = [stock("SYNAUSDT", launch)]
+        exchange.edit = lambda tail, q, rows: [
+            r for r in rows if q.get("interval") != "5" or tail != "kline" or int(r[0]) >= traded
+        ]
+        guard, api = client(exchange, TINY_STOCK)
+        folder.mkdir()
+        store = Store(folder / "d114-stock.sqlite", TINY_STOCK)
+        taken = metadata.stock_bundle(api, guard, Clock())
+        store.save_document("bundle", taken)
+        proof = evidence(TINY_STOCK, digest(taken))
+        found = pipeline.population(store, proof, exchange.trading)
+        collector = Collector(store, api)
+        pipeline.collect_hourly(collector, guard, found)
+        assert names(pipeline.select(store, found, proof)["weeks"][0]) == ["SYNAUSDT"]
+        try:
+            pipeline.collect_selected(collector, guard, found, proof)
+            return pipeline.audit(store, found, proof, snapshot=exchange.trading)["body"]
+        finally:
+            store.close()
+
+    body = run(tmp_path / "head", hour + 7 * FIVE)
+    assert (body["status"], body["problems"]) == ("READY", [])
+    # Trading began in that hour, so a bar absent after it is still a lost one.
+    with pytest.raises(InputError, match="does not reach"):
+        run(tmp_path / "lost", hour + HOUR + FIVE)
+
+
 def test_stock_pipeline_keeps_an_ended_contract_and_lists_its_substitutes(tmp_path):
     end = W + 3 * DAY
     exchange = Exchange(TINY_STOCK)

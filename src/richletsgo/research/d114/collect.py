@@ -29,9 +29,10 @@ def signal_spans(
     spans = []
     for index, week in weeks:
         segment = market.segments[index]
-        # Stock EMAs need 20 regular sessions, so the whole preparation window is taken.
+        # Stock EMAs need 20 regular sessions, so the whole preparation window is taken. The first
+        # traded hour is left out: its five-minute bars start only with the first trade (A9-1).
         start = (
-            segment.data[0]
+            max(segment.data[0], ceil_to(contract.begin, HOUR) + HOUR)
             if market.name == "stock"
             else _coin_start(contract, week, segment.data[0], evidence)
         )
