@@ -1,0 +1,68 @@
+{
+ "label": "design-dryrun",
+ "verdict": "PASS",
+ "checks": {
+  "sharpe": true,
+  "profit": true,
+  "placebo": true,
+  "years": true
+ },
+ "stats": {
+  "cagr": 19.0,
+  "mdd": 27.6,
+  "sharpe": 0.82,
+  "vol": 25.1,
+  "turn": 27.1,
+  "cost": 5.1,
+  "fund": -0.4,
+  "gross": 0.92,
+  "years": {
+   "2022": 22.4,
+   "2023": 20.1,
+   "2024": 14.1,
+   "2025": 46.0,
+   "2026": -4.3
+  }
+ },
+ "hourly_mdd": 27.8,
+ "active_pct": 98.8,
+ "years": {
+  "2022": {
+   "ret": 22.4,
+   "active": 313
+  },
+  "2023": {
+   "ret": 20.1,
+   "active": 365
+  },
+  "2024": {
+   "ret": 14.1,
+   "active": 366
+  },
+  "2025": {
+   "ret": 46.0,
+   "active": 365
+  },
+  "2026": {
+   "ret": -4.3,
+   "active": 355
+  }
+ },
+ "placebo": {
+  "mean": -0.51,
+  "p95": 0.09,
+  "max": 0.44
+ },
+ "slippage_x2": {
+  "cagr": 14.8,
+  "sharpe": 0.68
+ },
+ "without_top3": {
+  "cagr": 9.3,
+  "sharpe": 0.51
+ },
+ "symbols": {
+  "gain": 120,
+  "loss": 92
+ }
+}
