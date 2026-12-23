@@ -58,7 +58,7 @@ def _check_span(
     span: Span,
 ) -> tuple[list[Problem], list[Problem]]:
     start, end = span
-    cuts = [_cut(c) for c in changes]
+    cuts = [cut_of(c) for c in changes]
     free = [t for t in times if not cuts or t < cuts[0]]
     problems, notes = _estimated(free, contract, evidence, span, cuts[0] if cuts else None)
     gaps = _gaps(free)
@@ -88,7 +88,7 @@ def _check_span(
     return problems, notes
 
 
-def _cut(change: FundingChange) -> int:
+def cut_of(change: FundingChange) -> int:
     """Where the notice takes over. An old settlement exactly at the effective time still counts."""
     return change.effective + 1 if change.effective < change.first else change.first
 

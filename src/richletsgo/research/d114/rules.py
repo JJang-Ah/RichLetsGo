@@ -13,6 +13,7 @@ RULE_FILES = (
     "docs/reports/D114-common-rules.md",
     "docs/tasks/M2-14-d114-weekly-intraday.md",
 )
+COMMON_COMMIT = "58436fbfefe5ca375628e82dbc45dddd852e3ef2"  # merge of the v2 documents (PR #120)
 MINUTE = 60_000
 FIVE = 5 * MINUTE
 HOUR = 60 * MINUTE
@@ -27,6 +28,7 @@ SPEC = {
 }
 RISK_TIERS, MARK = "risk_tiers", "mark"
 ITEMS = frozenset({*(name for names in SPEC.values() for name in names), RISK_TIERS, MARK})
+SNAPSHOT_AT = 1_794_316_475_022  # response time of the preserved 2026-11-10 stock list
 EMA_BARS = 120  # completed 60-minute bars needed before the first signal
 
 type Span = tuple[int, int]  # [start, end) in UTC milliseconds
