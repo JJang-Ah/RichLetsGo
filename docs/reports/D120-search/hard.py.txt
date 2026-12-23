@@ -1,0 +1,49 @@
+import sys,json,numpy as np,reg; from ver import *; from ver import run as RUN
+part=sys.argv[1]
+if part=='fake':
+    for s in map(int,sys.argv[2:]):
+        o,h,l,c,f,live,t0=load(seed=s); K,E,S,D,Y=scores(o,h,l,c,f,live,t0,Q(2019,2027)); a=int((np.datetime64('2019-01-01')-t0).astype(int))*24; json.dump({k:RUN(book(K,E,S,D,z),o,h,l,f,a,len(o)) for k,z in V.items()},open(f'h{s}.json','w'))
+    sys.exit()
+o,h,l,c,f,live,t0=load(); ix=lambda d:int((np.datetime64(d)-t0).astype(int))*24; a,m,b=ix('2019-01-01'),ix('2023-01-01'),len(o)
+show=lambda nm,r:print(f"{nm:34} cagr {r['cagr']:7.1f}% mdd {r['mdd']:5.1f}% sharpe {r['sharpe']:5.2f} episodes {r['won']}/{r['episodes']} without best {r['total_wo_best']}%",flush=True)
+if part=='a':
+    K,E,S,D,Y=scores(o,h,l,c,f,live,t0,Q(2019,2027)); np.savez('sc.npz',S=S,D=D); B=book(K,E,S,D,(0,0,1)); A_=book(K,E,S,D,(1/3,2/3,1)); go=lambda nm,T,p=a,q=b:show(nm,RUN(T,o,h,l,f,p,q)); json.dump({k:RUN(book(K,E,S,D,z),o,h,l,f,a,b) for k,z in V.items()},open('h0.json','w'))
+    for nm,T in(('B',B),('A',A_)):
+        for L in(.5,.75,1,1.5,2,3): go(f'{nm} {L}x 2019-26',L*T)
+        lo,hi=0.,3.
+        for _ in range(25): L=(lo+hi)/2; lo,hi=(L,hi) if RUN(L*T,o,h,l,f,a,m)['mdd']<=20 else (lo,L)
+        print(f'{nm}: multiple with mdd 20% in 2019-22 = {lo:.2f}'); go(f'{nm} that multiple 2019-22',lo*T,a,m); go(f'{nm} that multiple 2023-26',lo*T,m,b); [go(f'{nm} that multiple {y}',lo*T,ix(f'{y}-01-01'),min(b,ix(f'{y+1}-01-01'))) for y in range(2019,2027)]
+    for nm,T in(('long only',np.maximum(B,0)),('short only',np.minimum(B,0))): go('B 1x '+nm+' 2019-22',T,a,m); go('B 1x '+nm+' 2023-26',T,m,b)
+    for q,s in enumerate(('BTC','ETH','SOL','XRP')): t=B.copy(); t[:,q]=0; go('B 1x without '+s,t)
+    for d in(1,3): go(f'B 1x filled {d}h later',np.r_[np.zeros((d,4)),B[:-d]])
+    for x in(2,3): reg.COST=.00075*x; go(f'B 1x cost x{x}',B)
+    reg.COST=.00075; R=np.zeros((b,4)); R[:-1]=o[1:]/o[:-1]-1; g=np.sign(B)*0+np.abs(B); r=reg.pnl(B,R,f).sum(1)[a:]; mk=R[a:,0]; print('beta to BTC %.2f, correlation %.2f'%(np.cov(r,mk)[0,1]/mk.var(),np.corrcoef(r,mk)[0,1])); go('same coins and hours, always long',g); print('share of exposure long %.0f%%'%(100*np.maximum(B[a:],0).sum()/np.abs(B[a:]).sum()))
+if part=='b':
+    from conv import feats
+    def group(src,cols,n0):   # returns arrays aligned with the main clock, BTC first
+        G=[]
+        for g in range(0,len(cols),3):
+            j=cols[g:g+3]; O={k:np.c_[{'o':o,'h':h,'l':l,'c':c}[k][:n0,0],src[k][:n0][:,j]].copy() for k in 'ohlc'}; first=[]
+            for q in range(1,len(j)+1):
+                x=np.isnan(O['c'][:,q]); z0=int(np.flatnonzero(~x)[0]); i=np.where(x,0,np.arange(n0)); np.maximum.accumulate(i,out=i); cc=O['c'][:,q].copy(); base=O['o'][z0,q]
+                for k in 'ohlc': O[k][x,q]=cc[i][x]; O[k][:z0,q]=base
+                first.append(z0+60*24 if z0 else 0)
+            while O['c'].shape[1]<4: [O.__setitem__(k,np.c_[O[k],O[k][:,0]]) for k in 'ohlc']
+            G.append((O,first,len(j)))
+        return G
+    def transfer(nm,src,cols,n0,p,q_,fund,refits):
+        G=group(src,cols,n0); X4,sd,_,_=feats(o,h,l,c,f); K=np.arange(24*61-1,n0-1,4); Y=np.full((len(o),4),np.nan); Y[:-1-H]=o[1+H:]/o[1:len(o)-H]-1; XG=[feats(g['o'],g['h'],g['l'],g['c'],fund)[0] for g,_,_ in G]; YG=[]
+        for g,_,_ in G: y=np.full((n0,4),np.nan); y[:n0-1-H]=g['o'][1+H:]/g['o'][1:n0-H]-1; YG.append(y)
+        E=[ix(e)-1 for e in refits]; E=[e for e in E if e<n0]+[n0]; rows=[]
+        for u,v in zip(E[:-1],E[1:]):
+            tr=K[K+1+H<=u]; te=K[(K>=u)&(K<v)&(K+1+H<n0)]; I=[tr[tr>=live[q]] for q in range(4)]; A=np.concatenate([X4[q][I[q]] for q in range(4)]); y=np.concatenate([np.clip(Y[I[q],q]/sd[I[q],q],-4,4) for q in range(4)]); mu,s=A.mean(0),A.std(0)+1e-6; Z=(A-mu)/s; w=np.linalg.solve(Z.T@Z+.05*len(Z)*np.eye(Z.shape[1]),Z.T@(y-y.mean())); T=stumps(A,y); p1=Z@w+y.mean(); p2=spred(T,A); s1,s2=p1.std()+1e-9,p2.std()+1e-9; ref=np.sort(np.abs(p1/s1+p2/s2))
+            for (g,first,cnt),xg,yg in zip(G,XG,YG):
+                for q in range(1,cnt+1):
+                    t=te[te>=first[q-1]]
+                    if len(t): B=xg[q][t]; pr=((B-mu)/s@w+y.mean())/s1+spred(T,B)/s2; rows.append(np.c_[t//24,np.searchsorted(ref,np.abs(pr))/len(ref)*100,np.sign(pr)*yg[t,q],np.sign(pr)])
+        r=np.concatenate(rows); print(nm,len(cols),'coins')
+        for lo,hi in((0,50),(50,80),(80,90),(90,97),(97,101)):
+            x=r[(r[:,1]>=lo)&(r[:,1]<hi)]; d=np.unique(x[:,0]); z=np.array([x[x[:,0]==i,2].mean() for i in d]); yr=(D0+x[:,0].astype(int)).astype('datetime64[Y]').astype(int)+1970; print(f'  {lo}-{min(hi,100)}: n {len(x)} days {len(d)} hit {(x[:,2]>0).mean()*100:.1f}% gross {x[:,2].mean()*100:.3f}% day-mean {z.mean()*100:.3f}% t {z.mean()/z.std()*len(z)**.5:.2f} long {(x[:,3]>0).mean()*100:.0f}% by year',{int(k):round(float(x[yr==k,2].mean()*100),2) for k in np.unique(yr)},flush=True)
+    if sys.argv[2]=='1': z=np.load('oldx.npz'); n0=ix('2023-01-01'); transfer('older coins 2019-22',{k:z[k] for k in 'ohlc'},list(range(len(z['syms']))),n0,a,m,np.repeat(f[:n0,:1],4,1),Q(2019,2023))
+    else:
+        y=np.load('../d115/to2026.npz'); sy=[str(s) for s in y['syms']]; w=[x+'USDT' for x in 'LTC ADA BNB NEAR SHIB1000 ETC DYDX RUNE AAVE CRV GRT XLM CHZ UNI FLOW TRX 1INCH YFI ANKR IOTA LRC C98 ILV XTZ CVC COTI DASH ZEC RSR ALICE'.split()]; k0=ix('2021-11-01'); src={k:np.r_[np.full((k0,len(sy)),np.nan),y[k][:len(o)-k0]] for k in 'ohlc'}; transfer('30 coins 2023-26',src,[sy.index(x) for x in w],len(o),m,b,np.repeat(f[:,:1],4,1),Q(2023,2027))

@@ -1,0 +1,21 @@
+A 1/2/3 {'cagr': 52.8, 'total': 446.1, 'mdd': 87.5, 'sharpe': 0.92, 'day': 0.308, 'episodes': 151, 'won': 57, 'best_ep': 493.1, 'total_wo_best': -7.9, 'in_market': 54.4, 'liq': False}
+    2019 {'cagr': -71.3, 'total': -71.3, 'mdd': 83.2, 'sharpe': -1.06, 'day': -0.243, 'episodes': 46, 'won': 15, 'best_ep': 43.5, 'total_wo_best': -80.0, 'in_market': 57.5, 'liq': False}
+    2020 {'cagr': 157.6, 'total': 158.3, 'mdd': 65.3, 'sharpe': 1.28, 'day': 0.5, 'episodes': 42, 'won': 11, 'best_ep': 99.2, 'total_wo_best': 29.6, 'in_market': 60.0, 'liq': False}
+    2021 {'cagr': 2075.2, 'total': 2075.2, 'mdd': 73.8, 'sharpe': 2.71, 'day': 1.199, 'episodes': 30, 'won': 18, 'best_ep': 493.1, 'total_wo_best': 266.7, 'in_market': 59.7, 'liq': False}
+    2022 {'cagr': -66.2, 'total': -66.2, 'mdd': 75.9, 'sharpe': -1.1, 'day': -0.224, 'episodes': 35, 'won': 15, 'best_ep': 19.1, 'total_wo_best': -71.6, 'in_market': 40.5, 'liq': False}
+B 0/0/3 {'cagr': 64.5, 'total': 632.9, 'mdd': 64.6, 'sharpe': 0.99, 'day': 0.205, 'episodes': 79, 'won': 39, 'best_ep': 107.9, 'total_wo_best': 252.5, 'in_market': 14.1, 'liq': False}
+    2019 {'cagr': -14.6, 'total': -14.6, 'mdd': 31.0, 'sharpe': -0.23, 'day': -0.024, 'episodes': 23, 'won': 12, 'best_ep': 24.6, 'total_wo_best': -31.4, 'in_market': 14.6, 'liq': False}
+    2020 {'cagr': 280.9, 'total': 282.3, 'mdd': 39.1, 'sharpe': 1.79, 'day': 0.474, 'episodes': 25, 'won': 11, 'best_ep': 91.4, 'total_wo_best': 99.8, 'in_market': 16.8, 'liq': False}
+    2021 {'cagr': 206.6, 'total': 206.6, 'mdd': 64.6, 'sharpe': 1.55, 'day': 0.438, 'episodes': 20, 'won': 11, 'best_ep': 107.9, 'total_wo_best': 47.4, 'in_market': 16.2, 'liq': False}
+    2022 {'cagr': -26.8, 'total': -26.8, 'mdd': 33.7, 'sharpe': -0.81, 'day': -0.071, 'episodes': 11, 'won': 5, 'best_ep': 10.0, 'total_wo_best': -33.4, 'in_market': 8.6, 'liq': False}
+only score >= 95 {'cagr': 72.4, 'total': 784.9, 'mdd': 71.6, 'sharpe': 1.0, 'day': 0.266, 'episodes': 95, 'won': 44, 'best_ep': 138.3, 'total_wo_best': 271.3, 'in_market': 20.8, 'liq': False}
+only score >= 96 {'cagr': 28.4, 'total': 172.2, 'mdd': 73.6, 'sharpe': 0.69, 'day': 0.162, 'episodes': 89, 'won': 43, 'best_ep': 116.9, 'total_wo_best': 25.5, 'in_market': 17.8, 'liq': False}
+only score >= 98 {'cagr': 40.4, 'total': 289.4, 'mdd': 65.7, 'sharpe': 0.88, 'day': 0.134, 'episodes': 63, 'won': 32, 'best_ep': 87.6, 'total_wo_best': 107.5, 'in_market': 10.2, 'liq': False}
+only score >= 99 {'cagr': 29.8, 'total': 184.0, 'mdd': 55.4, 'sharpe': 0.89, 'day': 0.091, 'episodes': 48, 'won': 26, 'best_ep': 39.7, 'total_wo_best': 103.3, 'in_market': 6.1, 'liq': False}
+hold four 1x {'cagr': 54.1, 'total': 463.9, 'mdd': 84.9, 'sharpe': 0.95, 'day': 0.207, 'episodes': 1, 'won': 1, 'best_ep': 463.9, 'total_wo_best': 0.0, 'in_market': 100.0, 'liq': False}
+BTC 1x {'cagr': 32.2, 'total': 205.8, 'mdd': 79.1, 'sharpe': 0.76, 'day': 0.151, 'episodes': 1, 'won': 1, 'best_ep': 205.8, 'total_wo_best': 0.0, 'in_market': 100.0, 'liq': False}
+    {'score': '0-50', 'n': 16373, 'days': 1345, 'hit': 49.8, 'gross': 0.046}
+    {'score': '50-80', 'n': 9377, 'days': 1346, 'hit': 49.5, 'gross': 0.26}
+    {'score': '80-90', 'n': 2833, 'days': 746, 'hit': 48.7, 'gross': 0.235}
+    {'score': '90-97', 'n': 1857, 'days': 443, 'hit': 50.7, 'gross': 0.622}
+    {'score': '97-100', 'n': 729, 'days': 206, 'hit': 53.5, 'gross': 1.147}

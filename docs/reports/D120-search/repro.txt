@@ -1,0 +1,11 @@
+repro A 1/2/3 2024-01-01 2026-12-22 {'cagr': 27.9, 'total': 107.7, 'mdd': 77.4, 'sharpe': 0.68, 'day': 0.136, 'episodes': 122, 'won': 42, 'best_ep': 190.9, 'total_wo_best': -28.6, 'in_market': 54.0, 'liq': False}
+repro A 1/2/3 2023-01-01 2024-01-01 {'cagr': -83.6, 'total': -83.6, 'mdd': 86.3, 'sharpe': -1.42, 'day': -0.368, 'episodes': 30, 'won': 17, 'best_ep': 26.9, 'total_wo_best': -87.0, 'in_market': 76.2, 'liq': False}
+repro A 1/2/3 2023-01-01 2026-12-22 {'cagr': -23.7, 'total': -65.9, 'mdd': 91.0, 'sharpe': 0.04, 'day': 0.01, 'episodes': 151, 'won': 59, 'best_ep': 190.9, 'total_wo_best': -88.3, 'in_market': 59.6, 'liq': False}
+repro B 0/0/3 2024-01-01 2026-12-22 {'cagr': 45.8, 'total': 206.9, 'mdd': 27.8, 'sharpe': 1.06, 'day': 0.125, 'episodes': 26, 'won': 11, 'best_ep': 140.7, 'total_wo_best': 27.5, 'in_market': 5.8, 'liq': False}
+repro B 0/0/3 2023-01-01 2024-01-01 {'cagr': -40.3, 'total': -40.3, 'mdd': 52.3, 'sharpe': -0.55, 'day': -0.091, 'episodes': 24, 'won': 9, 'best_ep': 30.3, 'total_wo_best': -54.2, 'in_market': 28.6, 'liq': False}
+repro B 0/0/3 2023-01-01 2026-12-22 {'cagr': 16.5, 'total': 83.3, 'mdd': 52.3, 'sharpe': 0.54, 'day': 0.071, 'episodes': 49, 'won': 19, 'best_ep': 140.7, 'total_wo_best': -23.8, 'in_market': 11.6, 'liq': False}
+    {'score': '0-50', 'n': 17781, 'days': 1313, 'hit': 50.7, 'gross': 0.078}
+    {'score': '50-80', 'n': 10533, 'days': 1361, 'hit': 48.7, 'gross': -0.072}
+    {'score': '80-90', 'n': 3359, 'days': 809, 'hit': 50.9, 'gross': 0.01}
+    {'score': '90-97', 'n': 2057, 'days': 446, 'hit': 49.9, 'gross': 0.117}
+    {'score': '97-100', 'n': 1070, 'days': 172, 'hit': 53.8, 'gross': 0.583}
