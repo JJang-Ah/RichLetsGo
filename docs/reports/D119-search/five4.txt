@@ -1,0 +1,9 @@
+ga 4 coins 2023-26             cagr   -23.7% total    -65.9% worst-point mdd  91.0% day  0.010% ge1 17.2% worst day  -23.4% best  34.8% in market 59.6% max exposure 3.00x w/o best 10 days total   -96.5%
+na 4 coins 2023-26             cagr   -34.8% total    -81.7% worst-point mdd  98.0% day  0.050% ge1 17.4% worst day  -33.9% best  66.1% in market 59.6% max exposure 5.00x w/o best 10 days total   -99.5%
+da 4 coins 2023-26             cagr    16.5% total     83.3% worst-point mdd  52.3% day  0.071% ge1  4.4% worst day  -17.4% best  43.6% in market 11.6% max exposure 3.00x w/o best 10 days total   -73.8%
+ra 4 coins 2023-26             cagr    11.3% total     53.1% worst-point mdd  76.2% day  0.108% ge1  5.2% worst day  -27.7% best  75.8% in market 11.6% max exposure 5.00x w/o best 10 days total   -92.7%
+2024-26 episodes 26 won 11 sum 46.3% top 3 [34.4 11.3  3.1] worst 3 [-1.4 -1.9 -3.9] median -0.03%
+   biggest: ['2024-11-10', '2026-08-20', '2025-05-10']
+2023-26 episodes 49 won 21 sum 38.0% top 3 [34.4 11.3 10.9] worst 3 [-4.1 -6.2 -8.3] median -0.05%
+   biggest: ['2024-11-10', '2026-08-20', '2023-08-16']
+liquidation dates 30 coins 2025-10-10 2024-10-06

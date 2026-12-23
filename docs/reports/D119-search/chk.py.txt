@@ -1,0 +1,13 @@
+import io,contextlib,numpy as np,conv
+b=io.StringIO()
+with contextlib.redirect_stdout(b): _,S,D=conv.run(0,verbose='raw')
+m=24*(61+730+366+200)      # history cut in mid-2025
+# rerun with later prices replaced by nonsense: earlier scores must stay the same
+w=conv.world
+def bent(seed,cut=None):
+    o,h,l,c,f=w(0); g=np.exp(np.cumsum(np.random.default_rng(5).normal(0,.02,(len(c)-m,4)),0))
+    for x in(o,h,l,c): x[m:]=x[m:]*g
+    f[m:]=.001; return o,h,l,c,f
+conv.world=bent
+with contextlib.redirect_stdout(b): _,S2,D2=conv.run(0,verbose='raw')
+print('scores changed before the bend',int((np.abs(S[:m]-S2[:m])>1e-6).sum()),'directions changed',int((D[:m]!=D2[:m]).sum()),'| changed after',int((np.abs(S[m:]-S2[m:])>1e-6).sum()))

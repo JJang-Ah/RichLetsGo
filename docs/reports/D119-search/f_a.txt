@@ -1,0 +1,12 @@
+base                       1x cagr   15.7% mdd  35.9% sharpe  0.73
+cost x2                    1x cagr    8.6% mdd  40.5% sharpe  0.46
+without best 10 days       1x cagr  -10.5% mdd  38.8% sharpe -0.50
+long only                  1x cagr   11.6% mdd  29.8% sharpe  0.67
+short only                 1x cagr    3.7% mdd  22.9% sharpe  0.32
+year 2023                  1x cagr  -37.6% mdd  41.2% sharpe -1.31
+without BTC                1x cagr   13.2% mdd  31.1% sharpe  0.70
+without ETH                1x cagr   10.9% mdd  29.3% sharpe  0.62
+without SOL                1x cagr   21.3% mdd  24.7% sharpe  1.14
+without XRP                1x cagr    3.3% mdd  30.6% sharpe  0.27
+thresholds (70, 85, 95)    1x cagr   -0.5% mdd  54.8% sharpe  0.14
+thresholds (85, 93, 98)    1x cagr   16.5% mdd  26.1% sharpe  0.87

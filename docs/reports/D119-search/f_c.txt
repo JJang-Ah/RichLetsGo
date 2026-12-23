@@ -1,0 +1,2 @@
+hold 12h                   1x cagr    2.4% mdd  47.7% sharpe  0.22
+hold 48h                   1x cagr   28.6% mdd  28.3% sharpe  1.24

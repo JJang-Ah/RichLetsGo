@@ -1,0 +1,3 @@
+decision +1h               1x cagr   16.5% mdd  34.3% sharpe  0.75
+decision +2h               1x cagr   18.2% mdd  31.9% sharpe  0.82
+decision +3h               1x cagr   18.8% mdd  34.8% sharpe  0.83
