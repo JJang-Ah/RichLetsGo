@@ -72,7 +72,13 @@ def check_inputs(data: Path) -> None:
 class History:
     """Hourly bars and settlements of the listed contracts. Hours count from 2021-11-01."""
 
-    def __init__(self, symbols: Sequence[str], hours: int, delist: Mapping[str, int]) -> None:
+    def __init__(
+        self,
+        symbols: Sequence[str],
+        hours: int,
+        delist: Mapping[str, int],
+        life: Mapping[str, tuple[int | None, int | None]] | None = None,
+    ) -> None:
         self.symbols, self.hours = list(symbols), hours
         self.column = {s: j for j, s in enumerate(symbols)}
         self.close = np.full((hours, len(symbols)), np.nan)
@@ -80,6 +86,7 @@ class History:
         self.bars: dict[str, Any] = {}
         self.rates: dict[str, dict[int, float]] = {}
         self.delist = dict(delist)  # first hour without trading, where there is a record
+        self.life = dict(life or {})  # recorded first hour and first hour after the end
 
     def bar(self, symbol: str, hour: int) -> tuple[float, float, float, float] | None:
         o, h, low, c = self.bars[symbol][hour].tolist()
@@ -97,6 +104,18 @@ class History:
     def delisted(self, symbol: str, hour: int) -> bool:
         return symbol in self.delist and self.delist[symbol] <= hour
 
+    def excluded(self, hour: int) -> Any:
+        """Contracts whose record puts the listing or the end inside the 720 hours before `hour`,
+        or the whole window outside their life."""
+        life = [self.life.get(s, (None, None)) for s in self.symbols]
+        return np.array(
+            [
+                (first is not None and first > hour - rules.WINDOW)
+                or (end is not None and end < hour)
+                for first, end in life
+            ]
+        )
+
 
 def open_read_only(path: Path) -> sqlite3.Connection:
     return sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
@@ -107,7 +126,14 @@ def load_history(data: Path, symbols: Sequence[str], pool: Path) -> History:
     known = {c["symbol"]: c for c in contracts if c["pool"] == "DESIGN"}
     if not set(symbols) <= set(known):
         raise SystemExit("a listed symbol is not in the D98 design pool")
-    history = History(symbols, END + 1, {})
+    life = {}
+    for symbol in symbols:
+        launch, delist = known[symbol]["launch"], known[symbol]["delist"]
+        life[symbol] = (
+            (launch - ORIGIN) // HOUR_MS if launch else None,
+            -((ORIGIN - delist) // HOUR_MS) if delist else None,
+        )
+    history = History(symbols, END + 1, {}, life)
     for name in ("d98-design.sqlite", "d115-late.sqlite"):
         db = open_read_only(data / name)
         for j, symbol in enumerate(symbols):
@@ -160,14 +186,30 @@ def load_traded(history: History, data: Path, symbols: Sequence[str]) -> None:
 # --- decisions ------------------------------------------------------------------------------
 
 
-def decide(history: History, hour: int) -> dict[str, Any]:
-    """Factor, ranking and relative strength targets decided on a Monday at 00:00."""
+def decide(
+    history: History, hour: int, assumed: list[tuple[int, str, str]] | None = None
+) -> dict[str, Any]:
+    """Factor, ranking and relative strength targets decided on a Monday at 00:00.
+
+    With a list for `assumed`, a gap at an edge of the window counts as a listing or an end even
+    without a record, as the exploration did, and is written to the list. Only the comparison with
+    the exploration may do that; the default stops.
+    """
     names, close = history.symbols, history.close
     btc = close[hour - 1 - 24 * (rules.TREND_DAYS - 1) : hour : 24, history.column["BTCUSDT"]]
     factor = rules.weekly_factor(btc)
     window = slice(hour - rules.WINDOW, hour)
-    ended = [history.delisted(s, hour) for s in names]
-    top = rules.rank(names, close[window], history.turnover[window], ended)
+    out = history.excluded(hour)
+    if assumed is not None:
+        seen = np.isfinite(close[window]) & np.isfinite(history.turnover[window])
+        for j in np.flatnonzero(~out & ~seen.all(0)).tolist():
+            at = np.flatnonzero(seen[:, j])
+            if len(at) and at[-1] - at[0] + 1 != len(at):
+                continue  # a hole between two bars is never assumed away
+            edge = "전체" if not len(at) else "앞" if at[0] else "뒤"
+            assumed.append((hour, names[j], edge))
+            out[j] = True
+    top = rules.rank(names, close[window], history.turnover[window], out)
     daily = close[hour - 1 - 24 * rules.VOL_DAYS : hour : 24][:, top]
     ranked = [names[j] for j in top]
     weights = rules.strongest(ranked, daily, factor)
@@ -198,10 +240,12 @@ def replay(
     confidence: Callable[[int, float], Mapping[str, float]],
     slippage_times: float = 1,
 ) -> dict[str, Any]:
+    """The account from the first decision to `end`. A later first week is a fresh start."""
     start = weeks[0]["hour"] + 1
     account = rules.Account.start(start)
     by_hour = {w["hour"] + 1: w for w in weeks}
-    values, ledgers, active, factor = [account.equity], [], 0, 0.0
+    values, lows, ledgers, factor = [account.equity], [], [], 0.0
+    active = np.zeros(3)  # relative strength, confidence, either
     for hour in range(start, end):
         if hour > start:
             values.append(account.settle(market, hour))
@@ -212,19 +256,22 @@ def replay(
         account.trade(
             market, week["weights"] if week else None, confidence(hour, factor), slippage_times
         )
-        active += bool(account.strength.quantity or account.confidence.quantity)
+        r, d = bool(account.strength.quantity), bool(account.confidence.quantity)
+        active += (r, d, r or d)
+        lows.append(account.strength.worst(market) + account.confidence.worst(market))
     account.settle(market, end)
     values.append(account.close(market, slippage_times))
     ledgers.append((account.strength.equity, account.confidence.equity))
     both = (account.strength, account.confidence)
     return {
         "values": np.array(values),
+        "lows": np.array(lows),
         "ledgers": ledgers,
         "mdd": account.drawdown.deepest,
         "fees": sum(x.fees for x in both),
         "funding": sum(x.funding for x in both),
         "traded": sum(x.traded for x in both),
-        "active": active / (end - start),
+        "active": (active / (end - start)).tolist(),
     }
 
 
@@ -232,8 +279,14 @@ def yearly(growth: float, hours: int) -> float:
     return float(growth ** (365.25 * 24 / hours) - 1)
 
 
-def summary(result: dict[str, Any], late: int) -> dict[str, float]:
-    """`late` is the index of the first boundary of the second half."""
+def deepest_fall(values: Any, lows: Any) -> float:
+    """Drawdown from the first value on. lows[i] is the worst mark between values i and i + 1."""
+    peak = np.maximum.accumulate(values)[:-1]
+    return float(max(0.0, (1 - np.minimum(lows, values[1:]) / peak).max()))
+
+
+def summary(result: dict[str, Any], fresh: dict[str, Any], late: int) -> dict[str, float]:
+    """`late` is the index of the first boundary of the second half, where `fresh` starts anew."""
     v = result["values"]
     n, weekly = len(v) - 1, v[::WEEK]
     returns = weekly[1:] / weekly[:-1] - 1
@@ -246,9 +299,13 @@ def summary(result: dict[str, Any], late: int) -> dict[str, float]:
         "최고주제외연복리%": yearly(v[-1] / (1 + returns.max()), n),
         "최악주%": returns.min(),
         "최고주%": returns.max(),
+        "후반최대낙폭%": deepest_fall(v[late:], result["lows"][late:]),
+        "후반새출발연복리%": yearly(fresh["values"][-1], n - late),
+        "후반새출발낙폭%": fresh["mdd"],
         "초기자본대비비용%": result["fees"],
         "펀딩%": result["funding"],
-        "평균운용시간%": result["active"],
+        "평균운용시간%": sum(result["active"][:2]) / 2,
+        "하나라도보유시간%": result["active"][2],
     }
     return {k: float(x) * 100 for k, x in figures.items()} | {"변동금액배수": result["traded"]}
 
@@ -256,6 +313,19 @@ def summary(result: dict[str, Any], late: int) -> dict[str, float]:
 # --- comparison -----------------------------------------------------------------------------
 
 INFORMAL = ("초기자본대비비용%", "펀딩%", "평균운용시간%", "변동금액배수")
+PUBLISHED = (
+    "누적%",
+    "연복리%",
+    "최대낙폭%",
+    "초반연복리%",
+    "후반연복리%",
+    "최고주제외연복리%",
+    "최악주%",
+    "최고주%",
+    "후반최대낙폭%",
+    "후반새출발연복리%",
+    "후반새출발낙폭%",
+)
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -293,20 +363,33 @@ def compare(
         note("factor", day, abs(float(row["factor"]) - week["factor"]))
         for symbol, weight in weights.items():
             note("weight", f"{day} {symbol}", abs(weight - week["weights"][symbol]))
-    for row, value in zip(weekly, results[1]["values"][::WEEK], strict=True):
+    for i, (row, value) in enumerate(zip(weekly, results[1]["values"][::WEEK], strict=True)):
+        if row["UTC 01:00"] != stamp(weeks[0]["hour"] + i * WEEK)[:10]:
+            raise SystemExit(f"weekly row {i} has another date")
         note("equity", row["UTC 01:00"], abs(float(row["유동 비중"]) - value))
     informal = {}
-    for row in read_csv(folder / "follow.csv"):
+    rows = [r for r in read_csv(folder / "follow.csv") if r["방식"] == "유동 비중"]
+    if sorted(r["슬리피지배수"] for r in rows) != ["1", "2"] or sorted(figures) != [1, 2]:
+        raise SystemExit("follow.csv must hold one row for each slippage")
+    unknown = set(rows[0]) - {"방식", "슬리피지배수", *PUBLISHED, *INFORMAL}
+    if unknown or not {*PUBLISHED, *INFORMAL} <= set(rows[0]):
+        raise SystemExit("follow.csv does not have the expected columns")
+    checked = 0
+    for row in rows:
         times = int(row["슬리피지배수"])
-        if row["방식"] != "유동 비중" or times not in figures:
-            continue
-        for name, value in figures[times].items():
-            published = float(row[name])
-            if name in INFORMAL:
-                informal[f"x{times} {name}"] = [published, round(value, 4)]
-            elif round(value, 4) != published:
+        for name in INFORMAL:
+            informal[f"x{times} {name}"] = [float(row[name]), round(figures[times][name], 4)]
+        for name in PUBLISHED:
+            published, value = float(row[name]), figures[times][name]
+            checked += 1
+            if round(value, 4) != published:
                 failures.append(f"x{times} {name}: published {published}, replay {value:.6f}")
-    return {"failures": failures, "largest_difference": worst, "informal": informal}
+    return {
+        "failures": failures,
+        "published_checked": checked,
+        "largest_difference": worst,
+        "informal": informal,
+    }
 
 
 # --- look-ahead -----------------------------------------------------------------------------
@@ -318,12 +401,12 @@ def check_future(history: History, weeks: Sequence[Mapping[str, Any]], npz: Any,
     picked = [weeks[i] for i in np.linspace(0, len(weeks) - 1, 5).astype(int)]
     for week in picked:
         cut = week["hour"]
-        other = History(history.symbols, history.hours, history.delist)
+        other = History(history.symbols, history.hours, history.delist, history.life)
         other.close, other.turnover = history.close.copy(), history.turnover.copy()
         shape = other.close[cut:].shape
         other.close[cut:] = rng.uniform(1, 1000, shape)
         other.turnover[cut:] = rng.uniform(0, 1e10, shape)
-        if decide(other, cut) != week:
+        if decide(other, cut, []) != week:
             raise SystemExit(f"the decision of {stamp(cut)} depends on later prices")
         checked += 1
     shift = (ORIGIN - ms(str(rec.ORIGIN))) // HOUR_MS
@@ -350,7 +433,8 @@ def main() -> None:
     check_inputs(a.data)
     symbols = (a.exploration / "symbols.txt").read_text(encoding="utf-8").split()
     history = load_history(a.data, symbols, a.pool)
-    weeks = [decide(history, hour) for hour in range(FIRST, END - 1, WEEK)]
+    assumed: list[tuple[int, str, str]] = []
+    weeks = [decide(history, hour, assumed) for hour in range(FIRST, END - 1, WEEK)]
     load_traded(history, a.data, sorted({s for w in weeks for s in w["weights"]} | set(rec.COINS)))
     for week in weeks:
         for symbol in week["weights"]:
@@ -366,7 +450,11 @@ def main() -> None:
         return delayed(base, shift, hour, factor)
 
     results = {k: replay(history, weeks, END, confidence, k) for k in (1, 2)}
-    figures = {k: summary(r, LATE - FIRST - 1) for k, r in results.items()}
+    second = [w for w in weeks if w["hour"] + 1 >= LATE]
+    figures = {
+        k: summary(r, replay(history, second, END, confidence, k), LATE - FIRST - 1)
+        for k, r in results.items()
+    }
     checks = compare(a.exploration, weeks, results, figures)
     ended = [
         s
@@ -381,6 +469,11 @@ def main() -> None:
         "symbols": len(symbols),
         "ranked_symbols": len({s for w in weeks for s in w["top"]}),
         "ended_without_record": ended,
+        "assumed": {
+            "weeks": len({h for h, _, _ in assumed}),
+            "weeks_without": len(weeks) - len({h for h, _, _ in assumed}),
+            "gaps": [f"{stamp(h)[:10]} {symbol} {edge}" for h, symbol, edge in assumed],
+        },
         "future_checks": check_future(history, weeks, npz, base),
         "figures": {f"x{k}": v for k, v in figures.items()},
         "comparison": checks,

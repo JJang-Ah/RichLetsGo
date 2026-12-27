@@ -90,25 +90,72 @@ def test_rank_orders_by_turnover_then_name_and_applies_the_floor():
         rules.rank(NAMES, *window(volumes))
 
 
-def test_rank_needs_720_hours_and_stops_on_a_hole():
-    close, turnover = window(np.arange(12, 0, -1) * 1e7)
-    close[0, 0] = turnover[0, 0] = np.nan  # listed an hour too late
-    assert rules.rank(NAMES, close, turnover) == list(range(1, 11))
-    close[300, 5] = np.nan
-    with pytest.raises(rules.Hold, match="between two others"):
-        rules.rank(NAMES, close, turnover)
+GAPS = {"front": slice(0, 1), "end": slice(719, 720), "inside": slice(300, 301), "all": slice(720)}
 
 
-def test_rank_needs_evidence_when_a_large_contract_stops():
+@pytest.mark.parametrize("gap", GAPS.values(), ids=GAPS)
+def test_rank_stops_on_any_gap_without_a_record(gap):
     close, turnover = window(np.arange(12, 0, -1) * 1e7)
-    close[700:, 0] = turnover[700:, 0] = np.nan
-    with pytest.raises(rules.Hold, match="without evidence"):
+    close[gap, 5] = np.nan
+    with pytest.raises(rules.Hold, match=f"without a record: {NAMES[5]}"):
         rules.rank(NAMES, close, turnover)
-    ended = np.arange(12) == 0
-    assert rules.rank(NAMES, close, turnover, ended) == list(range(1, 11))
-    close, turnover = window(np.arange(12, 0, -1) * 1e7)
-    close[700:, 11] = turnover[700:, 11] = np.nan  # too small to matter
-    assert rules.rank(NAMES, close, turnover) == list(range(10))
+    out = np.arange(12) == 5  # a dated listing or end inside the window
+    assert rules.rank(NAMES, close, turnover, out) == [0, 1, 2, 3, 4, 6, 7, 8, 9, 10]
+
+
+def test_a_gap_is_no_evidence_of_low_turnover():
+    """Both cases from the review: the last contract ranks first until one close is missing."""
+    names = NAMES[:11]
+    steady = np.full((rules.WINDOW, 11), 1e6)
+    steady[:, 10] = 2e6
+    burst = np.full((rules.WINDOW, 11), 1e6)
+    burst[:, 10] = 1e5
+    burst[-1, 10] = 1e9
+    for turnover, hour in ((steady, 0), (burst, -1)):
+        close = np.ones_like(turnover)
+        assert rules.rank(names, close, turnover)[0] == 10
+        close[hour, 10] = np.nan
+        with pytest.raises(rules.Hold, match=names[10]):
+            rules.rank(names, close, turnover)
+
+
+def test_rank_stops_when_bars_contradict_the_record():
+    with pytest.raises(rules.Hold, match="record says otherwise"):
+        rules.rank(NAMES, *window(np.arange(12, 0, -1) * 1e7), np.arange(12) == 5)
+
+
+def test_records_exclude_only_a_shorter_life():
+    hour = 1000
+    life = {
+        NAMES[0]: (280, None),  # listed as the window opens
+        NAMES[1]: (281, None),
+        NAMES[2]: (0, 1000),  # its last bar is the last of the window
+        NAMES[3]: (0, 999),
+        NAMES[4]: (0, 1200),  # the end is still ahead
+        NAMES[5]: (1500, None),
+    }
+    history = study.History(NAMES, 2000, {}, life)
+    assert np.flatnonzero(history.excluded(hour)).tolist() == [1, 3, 5]
+
+
+def test_only_the_comparison_may_assume_and_it_writes_that_down(world):
+    m, hour = world.m, world.first
+    free = next(s for s in world.names if s != "BTCUSDT")
+    other = study.History(world.names, m.hours, {})
+    other.close, other.turnover = m.close.copy(), m.turnover.copy()
+    column = other.column[free]
+    other.close[: hour - 700, column] = np.nan
+    with pytest.raises(rules.Hold, match=free):
+        study.decide(other, hour)
+    assumed: list = []
+    assert free not in study.decide(other, hour, assumed)["top"]
+    assert assumed == [(hour, free, "앞")]
+    other.life[free] = (hour - 700, None)  # with a record there is nothing to assume
+    assert free not in study.decide(other, hour)["top"]
+    other.close[hour - 300, column] = np.nan
+    del other.life[free]
+    with pytest.raises(rules.Hold, match=free):
+        study.decide(other, hour, [])  # a hole inside is never assumed away
 
 
 def test_picks_leave_empty_places_in_cash():
@@ -401,32 +448,92 @@ def test_first_day_fills_six_slots_and_refits_ignore_the_future():
 # --- comparison -----------------------------------------------------------------------------
 
 
-def test_comparison_reports_the_first_difference(tmp_path):
-    hour = study.FIRST
+@pytest.fixture
+def published(tmp_path):
+    """Small exploration files and the matching results."""
     weeks = [
-        {"hour": hour, "factor": 0.5, "top": ["A", "B"], "weights": {"A": 0.1}},
-        {"hour": hour + 168, "factor": 0.6, "top": ["A", "B"], "weights": {}},
+        {"hour": study.FIRST, "factor": 0.5, "top": ["A", "B"], "weights": {"A": 0.1}},
+        {"hour": study.FIRST + 168, "factor": 0.6, "top": ["A", "B"], "weights": {}},
     ]
-    head = "monday_utc,factor,top10,relative_strength_scaled_weights\n"
     (tmp_path / "allocations.csv").write_text(
-        head + "2022-02-07,0.5,A B,A=0.1\n2022-02-14,0.6,A B,\n"
+        "monday_utc,factor,top10,relative_strength_scaled_weights\n"
+        "2022-02-07,0.5,A B,A=0.1\n2022-02-14,0.6,A B,\n"
     )
     rows = "2022-02-07,1.0\n2022-02-14,1.1\n2022-02-21,1.2\n"
     (tmp_path / "follow-weekly.csv").write_text("UTC 01:00,유동 비중\n" + rows, encoding="utf-8")
-    (tmp_path / "follow.csv").write_text(
-        "방식,슬리피지배수,연복리%,펀딩%\n유동 비중,1,18.1861,1\n", encoding="utf-8"
-    )
+    names = [*study.PUBLISHED, *study.INFORMAL]
+    figures = {k: {n: k + i / 7 for i, n in enumerate(names)} for k in (1, 2)}
+
+    def table(drop_row=0, drop=None, change=None):
+        kept = [n for n in names if n != drop]
+        lines = [",".join(["방식", "슬리피지배수", *kept])]
+        for k in (1, 2):
+            if k != drop_row:
+                cells = [f"{figures[k][n] + 1e-4 * ((k, n) == change):.4f}" for n in kept]
+                lines.append(",".join(["유동 비중", str(k), *cells]))
+        (tmp_path / "follow.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
     values = np.ones(337)
     values[168], values[336] = 1.1, 1.2
-    figures = {1: {"연복리%": 18.18612, "펀딩%": 2.0}}
-    good = study.compare(tmp_path, weeks, {1: {"values": values}}, figures)
-    assert good["failures"] == [] and good["informal"] == {"x1 펀딩%": [1.0, 2.0]}
-    values[168:] += 1e-6
-    bad = study.compare(tmp_path, weeks, {1: {"values": values}}, {1: {"연복리%": 18.19}})
-    assert len(bad["failures"]) == 2 and "2022-02-14" in bad["failures"][0]
-    weeks[1]["top"] = ["B", "A"]
-    bad = study.compare(tmp_path, weeks, {1: {"values": values}}, figures)
-    assert "ranking or picks differ on 2022-02-14" in bad["failures"]
+    table()
+
+    def compare():
+        return study.compare(tmp_path, weeks, {1: {"values": values}}, figures)
+
+    return SimpleNamespace(folder=tmp_path, weeks=weeks, values=values, table=table, go=compare)
+
+
+def test_comparison_reports_the_first_difference(published):
+    good = published.go()
+    assert good["failures"] == [] and good["published_checked"] == 22
+    published.values[168:] += 1e-6
+    bad = published.go()
+    assert len(bad["failures"]) == 1 and "2022-02-14" in bad["failures"][0]
+    published.weeks[1]["top"] = ["B", "A"]
+    assert "ranking or picks differ on 2022-02-14" in published.go()["failures"]
+
+
+@pytest.mark.parametrize("name", study.PUBLISHED)
+def test_comparison_needs_every_published_figure(published, name):
+    for times in (1, 2):
+        published.table(change=(times, name))
+        [failure] = published.go()["failures"]
+        assert failure.startswith(f"x{times} {name}:")
+    published.table(drop=name)
+    with pytest.raises(SystemExit, match="columns"):
+        published.go()
+
+
+@pytest.mark.parametrize("times", [1, 2])
+def test_comparison_needs_both_rows_and_the_same_dates(published, times):
+    published.table(drop_row=times)
+    with pytest.raises(SystemExit, match="one row for each slippage"):
+        published.go()
+    published.table()
+    weekly = published.folder / "follow-weekly.csv"
+    text = weekly.read_text(encoding="utf-8")
+    weekly.write_text(text.replace("2022-02-14", "2022-02-15"), encoding="utf-8")
+    with pytest.raises(SystemExit, match="another date"):
+        published.go()
+
+
+def test_second_half_from_a_new_peak_and_as_a_fresh_start(world):
+    values, lows = np.array([1.0, 2.0, 1.5, 1.6, 1.4]), np.array([0.9, 1.4, 1.45, 1.52])
+    assert study.deepest_fall(values, lows) == pytest.approx(0.3)
+    assert study.deepest_fall(values[2:], lows[2:]) == pytest.approx(1 - 1.4 / 1.6)
+    whole = study.replay(world.m, world.weeks, world.end, confidence(world))
+    assert study.deepest_fall(whole["values"], whole["lows"]) == pytest.approx(whole["mdd"])
+    fresh = study.replay(world.m, world.weeks[1:], world.end, confidence(world))
+    assert fresh["values"][0] == 1 and fresh["ledgers"][0] == (0.5, 0.5)
+    figures = study.summary(whole, fresh, study.WEEK)
+    n = len(fresh["values"]) - 1
+    assert figures["후반새출발연복리%"] == pytest.approx(100 * study.yearly(fresh["values"][-1], n))
+    assert figures["후반새출발낙폭%"] == 100 * fresh["mdd"]
+    assert figures["후반최대낙폭%"] == pytest.approx(
+        100 * study.deepest_fall(whole["values"][study.WEEK :], whole["lows"][study.WEEK :])
+    )
+    both = figures["하나라도보유시간%"]
+    assert figures["평균운용시간%"] <= both <= 2 * figures["평균운용시간%"]
 
 
 def test_tool_refuses_other_inputs(tmp_path):
