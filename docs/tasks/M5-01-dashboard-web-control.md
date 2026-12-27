@@ -76,7 +76,7 @@
 |---|---|
 | 외부에서 접속 | 두 서버 모두 `127.0.0.1`에만 연다. `0.0.0.0` 등 다른 주소 설정은 시작 시 거부한다 |
 | DNS 재바인딩 | `Host` 헤더가 `127.0.0.1:<포트>` 또는 `localhost:<포트>`가 아니면 거부 |
-| 다른 사이트가 몰래 요청(CSRF) | 제어 요청은 POST만 허용. 세션마다 CSRF 토큰을 확인하고, `Origin`이 대시보드 주소가 아니면 거부. 쿠키는 `HttpOnly`, `SameSite=Strict` |
+| 다른 사이트가 몰래 요청(CSRF) | 제어 요청은 POST만 허용. 세션마다 CSRF 토큰을 확인하고, `Origin`이 대시보드 주소가 아니면 거부(`null`과 없음 포함). `Referrer-Policy`는 `same-origin`: `no-referrer`면 브라우저가 자기 화면의 폼에도 `Origin: null`을 보내 로그인이 거절된다. 쿠키는 `HttpOnly`, `SameSite=Strict` |
 | 다른 사이트에 끼워 넣기(클릭재킹) | `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY` |
 | 화면에 스크립트 주입(XSS) | 아래 "출력 규칙" |
 | 로그인 없이 제어 | **제어는 접근 코드로 로그인한 세션만** 가능. 접근 코드는 자격 증명 관리자(`richletsgo/dashboard-access`)에 두고 화면·로그·설정 파일에 남기지 않는다. 보기만 하는 화면은 로그인 없이 열린다. 로그인 실패가 연속 5회면 10분 잠근다 |

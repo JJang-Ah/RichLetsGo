@@ -169,6 +169,14 @@ def test_cross_origin_post_is_refused_before_login() -> None:
     r = client.post("/login", data={"code": CODE}, headers={"origin": "http://evil.example"})
     assert r.status_code == 403
     assert client.post("/login", data={"code": CODE}).status_code == 403  # no Origin
+    null = client.post("/login", data={"code": CODE}, headers={"origin": "null"})
+    assert null.status_code == 403
+
+
+def test_login_page_policy_lets_the_browser_name_its_origin() -> None:
+    # Under "no-referrer" a browser sends "Origin: null" on this form, so login always failed.
+    client, *_ = make()
+    assert client.get("/control").headers["referrer-policy"] == "same-origin"
 
 
 # --- sessions and control ------------------------------------------------------------------
