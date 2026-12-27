@@ -78,3 +78,19 @@ def test_provisional_view_is_readonly_and_reports_delay(tmp_path, monkeypatch):
     assert data["delayed"] and data["fields"]["BTCUSDT-weight"] == "-3.00%"
     assert c.post("/paper").status_code == 403
     assert c.get("/api/paper", headers={"host": "outside.test"}).status_code == 400
+
+
+def test_score_just_below_the_line_does_not_read_as_the_line(tmp_path, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 24, tzinfo=UTC)
+
+    monkeypatch.setattr("richletsgo_dashboard.app.datetime", Clock)
+    data = payload()
+    data["coins"][0]["score"] = 96.996
+    (tmp_path / "d120-paper.json").write_text(json.dumps(data))
+    auth = Auth(code=lambda: None, clock=lambda: 0)
+    app = create_app(FakeSource(), auth, Disconnected(), port=8767, paper_dir=tmp_path)
+    text = TestClient(app, base_url="http://127.0.0.1:8767").get("/paper").text
+    assert "96.99</strong>" in text and "97.00</strong>" not in text

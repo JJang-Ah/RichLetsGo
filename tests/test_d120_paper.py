@@ -1,6 +1,8 @@
 """Order-free tests on generated inputs only."""
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -65,3 +67,68 @@ def test_current_bar_must_match(monkeypatch):
     monkeypatch.setattr(paper.rec, "bybit", lambda _: [["0", "100", "105", "95", "101"]])
     with pytest.raises(ValueError):
         paper.live_bar(paper.BEGIN)
+
+
+def test_unfinished_last_candle_is_refused():
+    frame = {"closed": {"c": np.full((3, 4), 100.0)}}
+    paper.check_joined(frame, {"o": np.full(4, 100.0)})
+    paper.check_joined({"closed": {"c": np.empty((0, 4))}}, {"o": np.full(4, 100.0)})
+    with pytest.raises(ValueError, match="not final"):
+        paper.check_joined(frame, {"o": np.array([100.0, 100.0, 100.1, 100.0])})
+
+
+def test_worker_reloads_after_refusal_and_reports_the_reason(tmp_path, monkeypatch, capsys):
+    loads, naps = [], []
+
+    def load(path, hour):
+        loads.append(hour)
+        return {"end": hour, "closed": {"c": np.full((1, 4), 99.0 + len(loads))}}
+
+    def nap(seconds):
+        naps.append(seconds)
+        if len(naps) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(paper, "load", load)
+    monkeypatch.setattr(paper, "current_hour", lambda: paper.BEGIN)
+    monkeypatch.setattr(paper, "live_bar", lambda _: {"o": np.full(4, 101.0)})
+    monkeypatch.setattr(paper, "snapshot", lambda frame, bar: {"decision": "now"})
+    monkeypatch.setattr(paper.time, "sleep", nap)
+    monkeypatch.setattr(
+        sys, "argv", ["d120_paper", "--data", str(tmp_path), "--out", str(tmp_path), "--watch"]
+    )
+    with pytest.raises(KeyboardInterrupt):
+        paper.main()
+    # refused once, fetched again, then kept for the rest of the hour
+    assert len(loads) == 2
+    streams = capsys.readouterr()
+    assert "Last closed candle was not final" in streams.err
+    assert streams.out.count("updated") == 2
+
+
+def test_replace_waits_for_a_reader(tmp_path, monkeypatch):
+    real, calls = Path.replace, []
+
+    def busy(self, target):
+        calls.append(target)
+        if len(calls) < 3:
+            raise PermissionError
+        return real(self, target)
+
+    monkeypatch.setattr(paper.time, "sleep", lambda _: None)
+    monkeypatch.setattr(Path, "replace", busy)
+    paper.write(tmp_path, {"a": 1})
+    assert json.loads((tmp_path / "d120-paper.json").read_bytes()) == {"a": 1}
+    monkeypatch.setattr(Path, "replace", lambda *_: (_ for _ in ()).throw(PermissionError()))
+    with pytest.raises(PermissionError):
+        paper.write(tmp_path, {"a": 2})
+
+
+def test_worker_limits_blas_threads():
+    tools = Path(paper.__file__).parent
+    env = {k: v for k, v in os.environ.items() if k != "OPENBLAS_NUM_THREADS"}
+    code = "import os, sys; import d120_paper; print(os.environ['OPENBLAS_NUM_THREADS'])"
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=tools, env=env, capture_output=True, text=True, check=True
+    )
+    assert done.stdout.strip() == "1"

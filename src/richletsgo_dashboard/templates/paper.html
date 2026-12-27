@@ -25,7 +25,7 @@
   {% for c in frame.coins %}
     <article class="{{ 'qualifies' if c.score >= 97 and c.side }}">
       <div class="section-title"><b>{{ c.coin[:-4] }}</b><span class="{{ 'up' if c.side == 1 else 'down' if c.side == -1 }}">{{ {1:'롱',-1:'숏',0:'중립'}[c.side] }}</span></div>
-      <strong class="figure">{{ c.score | money }}</strong> 점
+      <strong class="figure">{{ c.shown_score }}</strong> 점
       <meter min="0" max="100" value="{{ c.score }}" aria-label="{{ c.coin }} 점수"></meter>
       <small>{{ '대기 · 97점 미만' if c.score < 97 else '기준 충족' if c.side else '대기 · 방향 없음' }}</small>
       <p>{{ value(c.coin) }} <small>USDT</small></p>
@@ -36,7 +36,7 @@
 </section>
 <section class="card">
   <h2>전략별 잠정 성적</h2>
-  <div class="scroll"><table>
+  <div class="scroll plans"><table>
     <thead><tr><th>전략</th><th class="r">누적</th><th class="r">최대 낙폭</th><th class="r">현재 총 비중</th><th class="r">수익 / 기회</th></tr></thead>
     <tbody>{% for plan in frame.plans %}<tr>
       <th scope="row">{{ labels[plan.name] }}{% if loop.first %} <span class="up">주 전략</span>{% endif %}</th>

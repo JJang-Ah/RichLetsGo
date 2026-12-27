@@ -9,6 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+# One thread is enough here; the thread buffers alone would hold about 350 MB. Set before NumPy.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import d120_record as rec
 import numpy as np
 
@@ -93,6 +96,13 @@ def load(path: Path, hour: int) -> dict[str, Any]:
     return prepare(market, BEGIN, rec.quarters(rec.START, hour))
 
 
+def check_joined(frame: dict[str, Any], bar: dict[str, Any]) -> None:
+    """A Bybit hour opens at the last close, so a difference means that close was not final."""
+    closed = frame["closed"]["c"]
+    if len(closed) and (closed[-1] != bar["o"]).any():
+        raise ValueError("Last closed candle was not final")
+
+
 def snapshot(frame: dict[str, Any], bar: dict[str, Any]) -> dict[str, Any]:
     market = {k: np.vstack((frame["closed"][k], bar[k])) for k in "ohlcf"}
     plans = []
@@ -146,7 +156,14 @@ def write(folder: Path, report: dict[str, Any]) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     tmp = folder / f".paper-{os.getpid()}.tmp"
     tmp.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
-    tmp.replace(folder / "d120-paper.json")
+    for wait in (0.05, 0.1, 0.2, None):
+        try:
+            tmp.replace(folder / "d120-paper.json")
+            return
+        except PermissionError:  # Windows refuses while the dashboard is reading the file.
+            if wait is None:
+                raise
+            time.sleep(wait)
 
 
 def main() -> None:
@@ -162,7 +179,13 @@ def main() -> None:
             if frame is None or hour != frame["end"]:
                 frame = load(args.data / "d120-history.npz", hour)
             at = datetime.now(UTC)
-            result = snapshot(frame, live_bar(hour))
+            bar = live_bar(hour)
+            try:
+                check_joined(frame, bar)
+            except ValueError:
+                frame = None  # Fetch the closed hours again instead of keeping them for an hour.
+                raise
+            result = snapshot(frame, bar)
             if current_hour() != hour or (datetime.now(UTC) - at).total_seconds() > 45:
                 raise ValueError("Quote too old")
             write(args.out, result | {"at": at.isoformat()})
@@ -171,7 +194,7 @@ def main() -> None:
             print(
                 datetime.now(UTC).isoformat(),
                 "unavailable",
-                type(exc).__name__,
+                repr(exc),
                 file=sys.stderr,
                 flush=True,
             )

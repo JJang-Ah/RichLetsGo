@@ -322,6 +322,9 @@ form.inline { display: inline; margin-left: 8px; }
   .gauge-detail { grid-row: 3; }
   th, td { padding: 8px; }
   tbody th { white-space:normal; word-break:keep-all; }
+  .plans table {font-size:13px}
+  .plans :is(th,td) {padding-inline:4px}
+  .plans th {white-space:normal;word-break:keep-all;overflow-wrap:normal}
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
