@@ -5,6 +5,7 @@
   <a href="/equity?range={{ key }}"{% if key == current %} aria-current="true"{% endif %}>{{ {'1d': '1일', '7d': '7일', '30d': '30일', 'all': '전체'}[key] }}</a>
   {% endfor %}
 </nav>
+{% if not o.sample %}<p class="muted">계좌 처리 완료 시점의 평가액을 최근 721개까지 표시합니다. 과거 위험 기준 고점은 저장되지 않아 낙폭 차트는 제공되지 않습니다.</p>{% endif %}
 {% for chart in charts %}
 <section class="card">{{ chart }}</section>
 {% endfor %}

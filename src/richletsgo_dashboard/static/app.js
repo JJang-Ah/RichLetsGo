@@ -1,11 +1,51 @@
 // Dashboard behaviour. Data values are only ever written with textContent (M5-01 출력 규칙).
 "use strict";
 
+try {
+  if (localStorage.getItem("dashboard-theme") === "light") document.documentElement.dataset.theme = "light";
+} catch { /* Storage is optional. */ }
+
+document.getElementById("mode").addEventListener("click", () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
+  try { localStorage.setItem("dashboard-theme", root.dataset.theme); } catch { /* Session only. */ }
+});
+
+function renderHoldings(rows) {
+  const table = document.getElementById("holdings");
+  if (!table || !Array.isArray(rows)) return;
+  const body = table.tBodies[0];
+  const shown = [...body.rows].map(row => [...row.cells].map(cell => cell.textContent));
+  if (JSON.stringify(rows) === JSON.stringify(shown)) return;
+  body.replaceChildren();
+  for (const cells of rows) {
+    const row = body.insertRow();
+    for (const [i, text] of cells.entries()) {
+      const cell = row.insertCell();
+      cell.textContent = text;
+      if (i === 2 || i === 6) cell.className = ["롱", "일치"].includes(text) ? "up" : "down";
+    }
+  }
+  table.hidden = !rows.length;
+  document.getElementById("no-positions").hidden = !!rows.length;
+}
+
+function freshness(ok) {
+  const label = document.getElementById("freshness");
+  label.classList.toggle("stale", !ok);
+  const text = ok ? "상태 갱신 · 10초" : "갱신 실패 · 이전 값 표시 중";
+  if (label.textContent !== text) label.textContent = text;
+}
+
+let refreshing = false;
 function refreshOverview() {
-  fetch("/api/overview", { credentials: "same-origin", cache: "no-store" })
+  if (refreshing) return;
+  refreshing = true;
+  fetch("/api/overview", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(9000) })
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
-      if (!data) return;
+      if (!data) return freshness(false);
+      renderHoldings(data.holdings);
       if (Array.isArray(data.attention)) renderAttention(data.attention);
       renderBand(data.tone, data.pause_reasons);
       for (const el of document.querySelectorAll("[data-field]")) {
@@ -23,8 +63,10 @@ function refreshOverview() {
           el.classList.toggle("off", data.trader !== "연결됨");
         } else if (Object.prototype.hasOwnProperty.call(data, key)) el.textContent = data[key];
       }
+      freshness(true);
     })
-    .catch(() => {});
+    .catch(() => freshness(false))
+    .finally(() => { refreshing = false; });
 }
 
 // Keeps the status band's colour and reasons in step with the state word (PR #68 P2).

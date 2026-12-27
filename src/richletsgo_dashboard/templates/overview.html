@@ -1,31 +1,31 @@
 {% extends "base.html" %}
 {% block main %}
+<div class="overview-grid">
+<section class="panel portfolio">
+  <div class="section-title">
+    <h2>총 평가액</h2>
+    <a href="/equity?range=7d">최근 7일 추이 ↗</a>
+  </div>
+  <div class="balance"><strong class="figure" data-field="equity">{{ o.equity | money }}</strong> USDT</div>
+  <p class="stamp">평가 기준 <span data-field="measured_at">{{ stats.measured_at }}</span> KST</p>
+  {% if spark %}
+  <a class="trace" href="/equity?range=7d" aria-label="평가액 차트 열기">{{ spark }}
+    <span class="dates">{% for date in dates %}<span>{{ date }}</span>{% endfor %}</span>
+  </a>
+  {% else %}<p class="pending">확정된 평가액 기록이 두 개 이상 쌓이면 추이가 표시됩니다.</p>{% endif %}
+  <dl class="metrics">
+    <div><dt>오늘 손익 <small>09시부터</small></dt><dd class="figure {{ 'up' if o.today_pnl and o.today_pnl > 0 else 'down' if o.today_pnl and o.today_pnl < 0 }}" data-field="today_pnl">{{ o.today_pnl | signed }}</dd></div>
+    <div><dt>고점 대비 낙폭</dt><dd class="figure" data-field="drawdown">{{ o.drawdown | pct }}</dd></div>
+    <div><dt>최근 <span data-field="fill_count">{{ stats.fill_count }}</span>건 수수료</dt><dd class="figure" data-field="fees">{{ stats.fees }}</dd></div>
+  </dl>
+  <small class="muted">금액 단위 USDT · 수수료는 조회된 체결 중 최대 20건</small>
+</section>
+<div class="watch">
 <section class="band tone-{{ tone }}" id="band" aria-label="현재 상태">
-  <div class="band-state">
+    <div class="section-title"><h2>계좌 상태</h2><a href="/logs">기록 ↗</a></div>
     <p class="state-word" data-field="pause">{{ pause_label }}</p>
     <p class="state-why" id="state-why"{% if not o.pause_reasons %} hidden{% endif %}>{% if o.pause_reasons %}이유: {{ o.pause_reasons | join(", ") }}{% endif %}</p>
-  </div>
-  <div class="band-figures">
-    <p class="equity">
-      <span class="figure-label">총 평가액</span>
-      <span class="figure figure-xl" data-field="equity">{{ o.equity | money }}</span>
-      <span class="unit">{% if o.equity is none %}Trader가 평가액을 저장하면 표시됩니다{% else %}USDT{% endif %}</span>
-    </p>
-    <dl class="sub-figures">
-      <div>
-        <dt>오늘 손익 (USDT) <span class="note">오전 9시부터</span></dt>
-        <dd class="figure {{ '' if o.today_pnl is none else 'up' if o.today_pnl > 0 else 'down' if o.today_pnl < 0 else '' }}" data-field="today_pnl">{{ o.today_pnl | signed }}</dd>
-      </div>
-      <div>
-        <dt>낙폭 <span class="note">위험 기준 고점 대비</span></dt>
-        <dd class="figure" data-field="drawdown">{{ o.drawdown | pct }}</dd>
-      </div>
-    </dl>
-  </div>
-  {% if spark %}<a class="band-trace" href="/equity?range=7d" aria-label="평가액 차트 열기"><span>최근 7일 평가액 <b aria-hidden="true">↗</b></span>{{ spark }}</a>{% endif %}
 </section>
-
-<div class="split">
 <section class="panel attention{{ ' has-items' if attention else '' }}" id="attention" aria-labelledby="attention-title" aria-live="polite">
   <h2 id="attention-title">먼저 확인할 것</h2>
   {% if attention %}
@@ -39,8 +39,31 @@
   {% endif %}
 </section>
 
+<a class="research-link" href="/research"><span>D120 <b>모의 기록</b></span><span>점수와 전략 비교 ↗</span></a>
+</div>
+<section class="panel holdings">
+  <div class="section-title"><h2>보유 포지션 <span class="count" data-field="position_count">{{ stats.position_count }}</span></h2><a href="/positions">전체 보기 ↗</a></div>
+  <div class="scroll">
+  <table id="holdings"{% if not stats.holdings %} hidden{% endif %}>
+    <thead><tr><th>계약</th><th>전략</th><th>방향</th><th>수량</th><th>진입가</th><th>손절가</th><th>손절 수량</th></tr></thead>
+    <tbody>{% for row in stats.holdings %}<tr>{% for cell in row %}<td{% if loop.index in (3,7) %} class="{{ 'up' if cell in ('롱','일치') else 'down' }}"{% endif %}>{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="empty" id="no-positions"{% if stats.holdings %} hidden{% endif %}>보유 포지션이 없습니다.</p>
+</section>
+<div class="watch">
+
+  <section class="panel">
+    <h2>시스템 상태</h2>
+    <dl class="facts">
+      <div><dt>마지막 확정 봉</dt><dd class="figure" data-field="last_closed_bar">{{ o.last_closed_bar | kst }}</dd></div>
+      <div><dt>마지막 체결</dt><dd class="figure" data-field="last_fill">{{ o.last_fill | kst }}</dd></div>
+      <div><dt>API 키 만료까지</dt><dd>{% if o.key_expires_in_days is none %}-{% else %}<span class="figure">{{ o.key_expires_in_days }}</span>일{% if o.key_expires_in_days <= 14 %} <span class="flag">갱신 필요</span>{% endif %}{% endif %}</dd></div>
+      <div><dt>AI 모드</dt><dd>{{ '비활성' if o.ai_mode == 'disabled' else '활성' }}</dd></div>
+    </dl>
+  </section>
+</div>
   <section class="panel" id="limits">
-    <h2>한도 사용률</h2>
+    <h2>위험 한도 사용률</h2>
     {% if not o.limits %}<p class="empty">Trader가 한도 사용률을 저장하면 여기에 표시됩니다.</p>{% endif %}
     <ul class="gauges">
     {% for l in o.limits %}
@@ -58,14 +81,5 @@
     </ul>
   </section>
 
-  <section class="panel">
-    <h2>시스템 상태</h2>
-    <dl class="facts">
-      <div><dt>마지막 확정 봉</dt><dd class="figure" data-field="last_closed_bar">{{ o.last_closed_bar | kst }}</dd></div>
-      <div><dt>마지막 체결</dt><dd class="figure">{{ o.last_fill | kst }}</dd></div>
-      <div><dt>API 키 만료까지</dt><dd>{% if o.key_expires_in_days is none %}-{% else %}<span class="figure">{{ o.key_expires_in_days }}</span>일{% if o.key_expires_in_days <= 14 %} <span class="flag">갱신 필요</span>{% endif %}{% endif %}</dd></div>
-      <div><dt>AI 모드</dt><dd>{{ '비활성' if o.ai_mode == 'disabled' else '활성' }}</dd></div>
-    </dl>
-  </section>
 </div>
 {% endblock %}

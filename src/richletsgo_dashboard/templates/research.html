@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="card lab">
+  <div class="section-title"><h2>D120 · 확신 점수</h2><span class="pill">모의 전용 · 주문 없음</span></div>
+  <p class="muted">BTC · ETH · SOL · XRP의 4시간 단위 판단을 비교합니다. 주 전략은 97점 이상에서만 진입하며 전체 한도는 자본의 72%입니다.</p>
+  {% if report.state == 'waiting' %}<p class="pending">기록 연결 대기 중입니다. 대시보드 시작 시 --research-file로 저장된 D120 출력 파일을 지정하면 점수와 모의 성적이 표시됩니다.</p>
+  {% elif report.state == 'error' %}<p class="flag" role="alert">기록 파일의 형식이나 기준 시각을 확인하세요. 결과를 표시할 수 없습니다.</p>
+  {% else %}
+  <p class="muted">{{ '예시 기록' if report.sample else '기록 파일' }} · {{ report.at | kst }} KST 기준</p>
+  <div class="coins">
+  {% for coin, score, side in report.scores %}
+    <article class="{{ 'qualifies' if score > 97 }}">
+      <div class="section-title"><b>{{ coin }}</b><span class="{{ 'up' if side == '롱' else 'down' if side == '숏' }}">{{ side }}</span></div>
+      <strong class="figure">{{ score | num }}</strong> 점
+      <meter min="0" max="100" value="{{ score }}" aria-label="{{ coin }} 확신 점수"></meter>
+      <small>{{ '주 전략 기준 충족' if score > 97 else '대기 · 97점 미만' if score < 97 else '반올림 경계 · 미확인' }}</small>
+    </article>
+  {% endfor %}
+  </div>
+  <p class="muted">점수는 소수 첫째 자리까지 표시됩니다. 97.0점은 반올림 전 값을 알 수 없어 판단을 표시하지 않습니다.</p>
+  {% endif %}
+</section>
+{% if report.state == 'ready' %}
+<section class="card">
+  <h2>전략별 모의 성적</h2>
+  <div class="scroll"><table>
+  <thead><tr><th>전략</th><th class="r">누적 수익률</th><th class="r">최대 낙폭</th><th class="r">기회 수</th></tr></thead>
+  <tbody>{% for name, total, mdd, count, dead in report.plans %}
+    <tr><th scope="row">{{ name }}{% if dead %} <span class="flag">강제청산</span>{% endif %}{% if loop.first %} <span class="up">주 전략</span>{% endif %}</th>
+    <td class="r {{ 'up' if total > 0 else 'down' if total < 0 }}">{{ total | signed }}%</td><td class="r">{{ mdd | money }}%</td><td class="r">{{ count }}회</td></tr>
+  {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+<section class="card"><h2>검증 일정</h2><dl class="facts">
+  <div><dt>기록 시작</dt><dd>2026.12.24 09:00 KST</dd></div>
+  <div><dt>첫 판단</dt><dd>2027.06.24</dd></div>
+  <div><dt>판단 조건</dt><dd>97점 이상 기회 10회 이상</dd></div>
+</dl><p class="muted">기회가 부족하면 판단을 미룹니다. 계좌 잔고와 모의 성적은 합산하지 않습니다.</p></section>
+{% endblock %}

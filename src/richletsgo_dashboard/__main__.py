@@ -33,6 +33,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default=LOOPBACK)
     parser.add_argument("--environment", choices=("demo", "live"), default="demo")
+    parser.add_argument(
+        "--research-file", type=Path, help="Optional local D120 stdout file (UTF-8)"
+    )
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--db", type=Path, help="Read-only Trader database without control")
     sources.add_argument(
@@ -75,7 +78,13 @@ def main() -> None:
                 )
             except CredentialError:
                 pass
-    app = create_app(source, Auth(code=code, clock=monotonic), trader, port=args.port)
+    app = create_app(
+        source,
+        Auth(code=code, clock=monotonic),
+        trader,
+        port=args.port,
+        research_file=args.research_file,
+    )
     uvicorn.run(app, host=LOOPBACK, port=args.port, log_level="info", access_log=False)
 
 
