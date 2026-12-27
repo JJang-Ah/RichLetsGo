@@ -40,7 +40,8 @@ def run(
     values, books, factor = [1.0], [], 0.0
     skips: Counter[str] = Counter()
     count: Counter[str] = Counter()
-    absent: Counter[str] = Counter()  # relative strength picks that could not be entered
+    asked: Counter[tuple[str, str]] = Counter()  # times a strategy wanted a symbol
+    absent: Counter[tuple[str, str]] = Counter()  # and held none of it
     ideal, held, highest = dict.fromkeys("RD", 0.0), dict.fromkeys("RD", 0.0), 0.0
 
     def settle(hour: int) -> None:
@@ -75,10 +76,9 @@ def run(
                 price = rules.valid_bar(market, symbol, hour)[0]
                 ideal[name] += abs(weight) * before[name]
                 held[name] += quantity * price * float(np.sign(weight))
-                if name == "R":
-                    count["R 목표"] += 1
-                    count["R 담음"] += quantity > 0
-                    absent[symbol] += quantity <= 0
+                if weight:
+                    asked[name, symbol] += 1
+                    absent[name, symbol] += quantity * weight <= 0
         highest = max(highest, account.exposure(market))
         r, d = (account.books[s].quantity for s in small.STRATEGIES)
         shared = [r[s] * d[s] for s in r.keys() & d.keys()]
@@ -92,11 +92,24 @@ def run(
         k: float(sum(getattr(b, k) for b in account.books.values())) / capital
         for k in ("fees", "funding", "traded")
     }
-    figures = study.summary(
-        {"values": np.array(values), "mdd": account.drawdown.deepest, "active": 0.0, **total},
-        study.LATE - start if study.LATE < end else len(values) // 2,
-    )
-    del figures["평균운용시간%"]
+    money = np.array(values)
+    returns = money[study.WEEK :: study.WEEK] / money[: -study.WEEK : study.WEEK] - 1
+    n = len(money) - 1
+    late = study.LATE - start if study.LATE < end else n // 2
+    parts = {
+        "연복리%": study.yearly(money[-1], n),
+        "최대낙폭%": account.drawdown.deepest,
+        "초반연복리%": study.yearly(money[late], late),
+        "후반연복리%": study.yearly(money[-1] / money[late], n - late),
+        "최고주제외연복리%": study.yearly(money[-1] / (1 + returns.max()), n),
+        "최악주%": returns.min(),
+        "최고주%": returns.max(),
+        "초기자본대비비용%": total["fees"],
+        "펀딩%": total["funding"],
+    }
+    figures = {k: 100 * float(x) for k, x in parts.items()} | {"변동금액배수": total["traded"]}
+    wanted = sum(n for (name, _), n in asked.items() if name == "R")
+    missed = sum(n for (name, _), n in absent.items() if name == "R")
     return {
         "values": values,
         "books": books,
@@ -106,7 +119,15 @@ def run(
             "목표 대비 보유%": {s: 100 * held[s] / ideal[s] for s in ideal if ideal[s]},
             "집계": dict(sorted(count.items())),
             "건너뜀": dict(sorted(skips.items())),
-            "R이 못 담은 종목": {s: n for s, n in absent.most_common() if n},
+            "못 담음": {
+                f"{s} ({unit})": {
+                    symbol: f"{n}/{asked[s, symbol]}"
+                    for (name, symbol), n in absent.most_common()
+                    if name == s and n
+                }
+                for s, unit in (("R", "주"), ("D", "시간"))
+            },
+            "R 목표 중 담음": f"{wanted - missed}/{wanted}",
             "최대 노출 배수": highest,
             "끝에 남은 수량": {s: str(q) for s, q in account.net().items()},
         },
@@ -123,7 +144,7 @@ def main() -> None:
     reports = study.ROOT / "docs/reports"
     symbols = (reports / "D121-exploration/symbols.txt").read_text(encoding="utf-8").split()
     history = study.load_history(a.data, symbols, reports / "D98-pool.json")
-    weeks = [study.decide(history, h) for h in range(study.FIRST, study.END - 1, study.WEEK)]
+    weeks = [study.decide(history, h, []) for h in range(study.FIRST, study.END - 1, study.WEEK)]
     traded = sorted({s for w in weeks for s in w["weights"]} | set(study.rec.COINS))
     study.load_traded(history, a.data, traded)
     npz = study.rec.load_history(a.data / "d120-history.npz")
