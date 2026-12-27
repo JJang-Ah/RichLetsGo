@@ -51,29 +51,28 @@ def weekly_factor(closes: Any) -> float:
     return min(max(size, 0.5), 2.0)
 
 
-def rank(symbols: Sequence[str], close: Any, turnover: Any, ended: Any = None) -> list[int]:
+def rank(symbols: Sequence[str], close: Any, turnover: Any, excluded: Any = None) -> list[int]:
     """Columns of the ten most traded contracts over the last 720 hours, largest first.
 
-    A contract that starts late or stops early in the window is not eligible. `ended` marks the
-    columns whose early stop is documented; an undocumented one that could have ranked is a Hold,
-    and so is a hole between two bars.
+    `excluded` marks the columns that dated records prove did not trade the whole window: listed
+    later or ended earlier. Every other column needs all 720 bars. A gap says nothing about the
+    turnover that is missing, so a gap without a record is a Hold wherever it lies.
     """
     seen = np.isfinite(close) & np.isfinite(turnover)
     if close.shape != (WINDOW, len(symbols)) or turnover.shape != close.shape:
         raise Hold("the window is not 720 hours")
-    count = seen.sum(0)
-    first, last = seen.argmax(0), WINDOW - 1 - seen[::-1].argmax(0)
-    if ((count > 0) & (last - first + 1 != count)).any():
-        raise Hold("a bar is missing between two others")
+    full = seen.all(0)
+    out = np.zeros(len(symbols), bool) if excluded is None else np.asarray(excluded, bool)
+    unknown = [symbols[j] for j in np.flatnonzero(~out & ~full).tolist()]
+    if unknown:
+        raise Hold(f"bars are missing without a record: {', '.join(unknown)}")
+    if (out & full).any():
+        raise Hold("a contract traded the whole window although its record says otherwise")
     volume = np.where(seen, turnover, 0).sum(0) / (WINDOW / 24)
-    good = [j for j in np.flatnonzero(count == WINDOW).tolist() if volume[j] >= MIN_TURNOVER]
+    good = [j for j in np.flatnonzero(full).tolist() if volume[j] >= MIN_TURNOVER]
     good.sort(key=lambda j: (-volume[j], symbols[j]))
     if len(good) < TOP:
         raise Hold(f"only {len(good)} contracts are eligible")
-    known = np.zeros(len(symbols), bool) if ended is None else np.asarray(ended)
-    stopped = (count > 0) & (last < WINDOW - 1) & ~known
-    if (stopped & (volume * WINDOW / np.maximum(count, 1) >= volume[good[TOP - 1]])).any():
-        raise Hold("a contract that could have ranked stopped without evidence")
     return good[:TOP]
 
 
