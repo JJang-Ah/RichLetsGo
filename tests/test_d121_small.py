@@ -279,6 +279,58 @@ def test_an_empty_minimum_becomes_five(tmp_path):
     assert small.load_specs(path)[X] == small.Spec(D(100), D(100), D(5), D(0))
 
 
+# --- stopping and going on ------------------------------------------------------------------
+
+
+def test_a_stop_between_two_orders_is_repeated_from_the_state_before_them():
+    """Settle once, save, trade. A Hold halfway must not leave half of the orders behind."""
+    names = ["AUSDT", "BUSDT"]
+    specs = dict.fromkeys(names, SPEC)
+    targets = {"R": {"AUSDT": 0.2}, "D": {"AUSDT": 0.2, "BUSDT": -0.3}}
+
+    class Broken(Fake):
+        def daily_turnover(self, symbol, hour):
+            return float("nan") if symbol == "BUSDT" else 3e8
+
+    def settled():
+        account = small.SmallAccount.start(D(250), 0)
+        account.settle(Fake(prices), 1)
+        return account, small.Exchange(specs)
+
+    prices = {c: (10, 11, 12) for c in names}
+    account, exchange = settled()
+    saved = json.dumps(account.dump())
+    with pytest.raises(rules.Hold, match="turnover"):
+        account.trade(Broken(prices), exchange, targets)
+    assert exchange.position and json.dumps(account.dump()) != saved  # it did stop halfway
+
+    again, exchange = small.SmallAccount.load(json.loads(saved)), small.Exchange(specs)
+    for symbol, quantity in again.net().items():
+        exchange.move(symbol, quantity)
+    again.trade(Fake(prices), exchange, targets)
+    straight, other = settled()
+    straight.trade(Fake(prices), other, targets)
+    assert again.dump() == straight.dump() and exchange.position == other.position
+    with pytest.raises(rules.Hold, match="expected hour"):
+        again.settle(Fake(prices), 1)  # the same hour is never settled twice
+
+
+def test_new_limits_that_do_not_fit_the_holding_stop():
+    market, account, exchange = setup(r="1.5")
+    exchange.specs = {X: small.Spec(D(1), D(1), D(5), D(1000))}
+    with pytest.raises(rules.Hold, match="refuses this quantity"):
+        account.trade(market, exchange, {"R": {}, "D": {}})
+    assert held(account) == (D("1.5"), 0)
+
+
+def test_a_coin_without_limits_stops_before_any_order():
+    market, account, exchange = setup()
+    exchange.specs = {}
+    with pytest.raises(rules.Hold, match="no contract limits"):
+        account.trade(market, exchange, {"R": weight(2), "D": {}})
+    assert not account.orders and not exchange.position
+
+
 # --- long random run ------------------------------------------------------------------------
 
 COINS = ["AUSDT", "BUSDT", "CUSDT"]

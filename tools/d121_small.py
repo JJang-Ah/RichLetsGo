@@ -224,6 +224,8 @@ class SmallAccount:
                 weight, old = weights.get(symbol, 0.0), book.quantity.get(symbol, ZERO)
                 if not weight and not old:
                     continue
+                if symbol not in specs:
+                    raise rules.Hold(f"{symbol} has no contract limits")
                 price = exact(rules.valid_bar(market, symbol, self.hour)[0])
                 ideal = book.equity * exact(weight) / price
                 new = specs[symbol].down(ideal)
