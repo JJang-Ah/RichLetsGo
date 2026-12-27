@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import sqlite3
-from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -473,10 +472,7 @@ def main() -> None:
         "assumed": {
             "weeks": len({h for h, _, _ in assumed}),
             "weeks_without": len(weeks) - len({h for h, _, _ in assumed}),
-            "by_symbol": {
-                s: f"{edge} {n}주"
-                for (s, edge), n in sorted(Counter(a[1:] for a in assumed).items())
-            },
+            "gaps": [f"{stamp(h)[:10]} {symbol} {edge}" for h, symbol, edge in assumed],
         },
         "future_checks": check_future(history, weeks, npz, base),
         "figures": {f"x{k}": v for k, v in figures.items()},
