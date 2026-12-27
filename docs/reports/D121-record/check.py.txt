@@ -1,0 +1,65 @@
+"""The forward runner on two weeks that were already seen, against 22a's frozen files.
+
+python check.py <repository> <market_data folder> <empty folder> <first Monday>
+Prices, settlements, contract limits and notices come from Bybit again; the expected numbers come
+from the files that M2-22a registered. Not a result: only equality is printed.
+"""
+
+import dataclasses
+import json
+import sys
+from pathlib import Path
+
+root, data, out = (Path(x) for x in sys.argv[1:4])
+sys.path.insert(0, str(root / "tools"))
+import d120_record as rec
+import d121_feed as feeds
+import d121_record as record
+import d121_replay as replay
+import numpy as np
+
+START = replay.hour_of(sys.argv[4] + "T00")
+STOP = START + 2 * 168 + 1
+KNOWN = START - 48  # the history is cut here, the rest is fetched
+clock = lambda: feeds.ORIGIN + STOP * feeds.HOUR_MS + 300_000
+frozen = rec.load_history(data / "d120-history.npz")
+cut = {k: frozen[k][: KNOWN + record.SHIFT] for k in "ohlcf"} | {"live": frozen["live"]}
+contracts = []
+for c in feeds.load_contracts(record.CONTRACTS):
+    if feeds.end_hour(c.end_ms) > START:  # not known then: the runner has to prove it itself
+        c = dataclasses.replace(c, end_ms=0, evidence="", every=8)
+    # Nobody watched the schedule then. "Nothing else settled" is claimed here for the runner and
+    # tested by the comparison, because the frozen files hold every settlement.
+    contracts.append(dataclasses.replace(c, seen=KNOWN, next=STOP + 24))
+store = feeds.Store(out / "inputs.sqlite")
+feed = feeds.Feed(store, contracts, clock=clock)
+base, small = record.Book(out / "base.sqlite"), record.Book(out / "small.sqlite")
+runner = record.Runner(feed, cut, START, base, small)
+runner.tick()
+print("problems", runner.problems)
+print("ends", {s: feeds.stamp(feed.end(s)) for s in feed.contracts if (feed.end(s) or 0) > START})
+
+symbols = list(feed.contracts)
+history = replay.load_history(data, symbols, root / "docs/reports/D98-pool.json")
+assumed = []
+weeks = [replay.decide(history, h, assumed) for h in (START, START + 168)]
+print("weeks 22a had to assume", [(feeds.stamp(h)[:10], s) for h, s, _ in assumed])
+for week, (body,) in zip(weeks, store.db.execute("select body from weeks order by hour limit 2"), strict=True):
+    kept = json.loads(body)
+    same = all(kept[k] == week[k] for k in ("hour", "factor", "top", "weights"))
+    print(feeds.stamp(week["hour"])[:10], "decision identical:", same)
+replay.load_traded(history, data, sorted({s for w in weeks for s in w["weights"]} | set(rec.COINS)))
+weights = replay.confidence_base(frozen, sys.argv[4])
+expected = replay.replay(
+    history, weeks, STOP, lambda h, f: replay.delayed(weights, record.SHIFT, h, f)
+)["values"]
+rows = base.db.execute("select body from hours where stage = 'settled' order by hour")
+got = np.array([json.loads(b)["equity"] for (b,) in rows])
+print("boundaries", len(got), "of", len(expected))
+print("largest difference", np.abs(got[:-1] - expected[:-1]).max())  # the replay sells at the end
+state = small.load()
+print("small ledger at", state and feeds.stamp(state["hour"]))
+for name, book in (("base", base), ("small", small)):
+    rows = [json.loads(b) for (b,) in book.db.execute("select body from hours where stage = 'traded'")]
+    held = {k: sum(bool(r["ledgers"][k]["quantity"]) for r in rows) for k in "RD"}
+    print(name, "hours traded", len(rows), "hours with holdings", held)
