@@ -176,7 +176,8 @@ def create_app(
             "overview",
             snap,
             stats=summary(snap),
-            dates=[fmt.kst(pts[round(i * (len(pts) - 1) / 4)].at, "%m.%d") for i in range(5)]
+            # Evenly spaced in time like the trace itself, not one per n-th observation.
+            dates=[fmt.kst(pts[0].at + (pts[-1].at - pts[0].at) * i / 4, "%m.%d") for i in range(5)]
             if pts
             else [],
             warn=WARN,

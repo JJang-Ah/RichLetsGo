@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Any
 
 COINS = ("BTC", "ETH", "SOL", "XRP")
+# Sizes are shares of equity, not the exchange's leverage setting.
 PLANS = {
-    "97+ x0.72 (main)": "97점 이상 · 0.72배",
-    "97+ x0.72, coin x0.36": "코인당 0.36배 제한",
-    "97+ x3": "97점 이상 · 3배",
-    "80/90/97 x1/2/3": "80·90·97점 · 1·2·3배",
+    "97+ x0.72 (main)": "97점 이상 · 자본의 72%",
+    "97+ x0.72, coin x0.36": "코인당 자본의 36%까지",
+    "97+ x3": "97점 이상 · 자본의 3배",
+    "80/90/97 x1/2/3": "80·90·97점 · 자본의 1·2·3배",
 }
 START = datetime(2026, 12, 24, tzinfo=UTC)
 
