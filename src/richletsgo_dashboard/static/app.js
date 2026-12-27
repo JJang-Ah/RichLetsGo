@@ -180,5 +180,27 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const fig of document.querySelectorAll("figure.chart[data-points]")) bindChart(fig);
   const tab = document.querySelector('.tabs [aria-current="page"]');
   if (tab) tab.parentElement.scrollLeft = tab.offsetLeft - 12;  // keep the current tab visible on narrow screens
+  const paper = document.getElementById("paper");
+  if (paper) {
+    const lag = document.getElementById("lag");
+    setInterval(async () => {
+      try {
+        const r = await fetch("/api/paper", {cache:"no-store",signal:AbortSignal.timeout(8000)});
+        if (!r.ok) throw new Error();
+        const data = await r.json();
+        if (!data.hour) throw new Error();
+        if (data.hour !== paper.dataset.hour) {
+          window.location.reload();
+          return;
+        }
+        for (const el of paper.querySelectorAll("[data-paper]")) {
+          el.textContent = data.fields[el.dataset.paper];
+        }
+        lag.hidden = !data.delayed;
+      } catch {
+        lag.hidden = false;
+      }
+    }, 15000);
+  }
   if (document.querySelector("[data-field]")) setInterval(refreshOverview, 10000);
 });

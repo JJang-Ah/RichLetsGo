@@ -87,6 +87,12 @@ h3 { font-size: 14px; margin: 22px 0 6px; }
 
 
 /* Overview */
+#paper {display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+#paper .metrics {border:0}
+#paper .metrics dd {font-size:clamp(17px,2.5vw,32px)}
+#paper .coins article {overflow-wrap:anywhere}
+#paper .coins p {margin-bottom:2px}
+#paper .section-title .muted {font-size:13px}
 [hidden] { display:none !important }
 .overview-grid { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(322px,1fr); gap:18px; }
 .watch { display:flex; flex-direction:column; gap:16px; min-width:0; }

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block main %}
 <section class="card lab">
-  <div class="section-title"><h2>D120 · 확신 점수</h2><span class="pill">모의 전용 · 주문 없음</span></div>
+  <div class="section-title"><h2>D120 · 확신 점수</h2><a href="/paper">실시간 가상매매 ↗</a><span class="pill">모의 전용 · 주문 없음</span></div>
   <p class="muted">BTC · ETH · SOL · XRP의 4시간 단위 판단을 비교합니다. 주 전략은 97점 이상에서만 진입하며 전체 한도는 자본의 72%입니다.</p>
   {% if report.state == 'waiting' %}<p class="pending">기록 연결 대기 중입니다. 대시보드 시작 시 --research-file로 저장된 D120 출력 파일을 지정하면 점수와 모의 성적이 표시됩니다.</p>
   {% elif report.state == 'error' %}<p class="flag" role="alert">기록 파일의 형식이나 기준 시각을 확인하세요. 결과를 표시할 수 없습니다.</p>
