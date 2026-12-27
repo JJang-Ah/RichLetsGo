@@ -1,7 +1,7 @@
 """Local display contract for provisional observations, isolated from account state."""
 
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -16,6 +16,11 @@ class Coin(BaseModel):
     side: Literal[-1, 0, 1]
     price: Decimal = Field(ge=0.00000001, le=10**12)
     weight: Decimal = Field(ge=-1, le=1)
+
+    @property
+    def shown_score(self) -> str:
+        """Cut, not rounded, so a score below 97 never reads 97.00."""
+        return fmt.num(self.score.quantize(Decimal("0.01"), ROUND_DOWN))
 
 
 class Plan(BaseModel):
