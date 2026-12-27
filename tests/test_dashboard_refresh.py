@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
@@ -16,7 +17,7 @@ from richletsgo_dashboard import research
 from richletsgo_dashboard.app import create_app
 from richletsgo_dashboard.control import Disconnected
 from richletsgo_dashboard.security import Auth
-from richletsgo_dashboard.source import FakeSource
+from richletsgo_dashboard.source import EquityPoint, FakeSource
 from richletsgo_dashboard.sqlite_source import SqliteSource
 
 
@@ -128,3 +129,24 @@ def test_completed_research_report_only(tmp_path, monkeypatch):
         path.write_text(bad, encoding="utf-8")
         page = c.get("/research").text
         assert "표시할 수 없습니다" in page and "<script>" not in page and "예시 기록" not in page
+
+
+def test_overview_dates_follow_time_across_a_gap():
+    # The PC slept from 12-22 to 12-26: most observations sit at the start of the trace.
+    start = datetime(2026, 12, 22, 3, tzinfo=UTC)
+    hours = [*range(24), 95, 96]
+
+    class Gap(FakeSource):
+        def snapshot(self):
+            snap = super().snapshot()
+            snap.equity = [EquityPoint(start + timedelta(hours=h), D(100 + h), None) for h in hours]
+            return snap
+
+    text = client(Gap()).get("/").text
+    dates = re.search(r'class="dates">(.*?)</span></span>', text, re.S)[1]
+    assert re.findall(r"\d\d\.\d\d", dates) == ["12.22", "12.23", "12.24", "12.25", "12.26"]
+
+
+def test_plan_sizes_are_shown_as_shares_of_equity():
+    text = client(FakeSource()).get("/research").text
+    assert "자본의 72%" in text and "코인당 자본의 36%까지" in text and "0.72배" not in text

@@ -315,6 +315,7 @@ form.inline { display: inline; margin-left: 8px; }
   .gauges svg.meter { grid-column: 1 / -1; grid-row: 2; }
   .gauge-detail { grid-row: 3; }
   th, td { padding: 8px; }
+  tbody th { white-space:normal; word-break:keep-all; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
