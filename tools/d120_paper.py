@@ -1,0 +1,186 @@
+"""Observe D120 using public Bybit candles. No account, order or official report access."""
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import d120_record as rec
+import numpy as np
+
+ORIGIN_MS = int(rec.ORIGIN.astype("datetime64[ms]").astype("int64"))
+BEGIN = rec.hours_since_origin(rec.START)
+
+
+def current_hour() -> int:
+    return (time.time_ns() // 1_000_000 - ORIGIN_MS) // rec.HOUR_MS
+
+
+def stamp(hour: int) -> str:
+    return datetime.fromtimestamp((ORIGIN_MS + hour * rec.HOUR_MS) / 1000, UTC).isoformat()
+
+
+def validate(market: dict[str, Any]) -> None:
+    o, h, low, c, f = (market[k] for k in "ohlcf")
+    if (
+        not all(np.isfinite(x).all() for x in (o, h, low, c, f))
+        or (low <= 0).any()
+        or (low > np.minimum(o, c)).any()
+        or (h < np.maximum(o, c)).any()
+    ):
+        raise ValueError("Invalid observations")
+
+
+def live_bar(hour: int) -> dict[str, Any]:
+    start = ORIGIN_MS + hour * rec.HOUR_MS
+    prices = []
+    for coin in rec.COINS:
+        rows = rec.bybit(f"kline?category=linear&symbol={coin}&interval=60&start={start}&limit=1")
+        if len(rows) != 1 or int(rows[0][0]) != start:
+            raise ValueError("Awaiting current candle")
+        prices.append([float(v) for v in rows[0][1:5]])
+    bar = dict(zip("ohlc", np.asarray(prices).T, strict=True))
+    bar["f"] = np.zeros(4)  # No end-of-hour settlement yet.
+    validate(bar)
+    return bar
+
+
+def prepare(market: dict[str, Any], begin: int, refits: list[int]) -> dict[str, Any]:
+    """Only closed observations. D120 expects a rectangular array of UTC days."""
+    end = len(market["c"])
+    if end < begin or not refits or not 0 < begin:
+        raise ValueError("No forward data")
+    validate({k: market[k][begin - 1 :] for k in "ohlcf"})
+    # Shape-only tail: no refit, decision, target in training, or price uses this tail.
+    # score() uses only targets whose exit is at or before the refit.
+    padded = {k: np.pad(market[k], ((0, (-end) % 24), (0, 0)), mode="edge") for k in "ohlcf"}
+    hours, p, d = rec.score(padded | {"live": market["live"]}, refits)
+    hours = rec.recorded(hours[hours < end], begin)
+    if not len(hours):
+        raise ValueError("No decision")
+    # Local index zero is the close just before the first possible position.
+    local = hours - begin + 1
+
+    def trim(x: Any) -> Any:
+        return np.vstack((x[begin - 1 : end], np.zeros((1, 4))))
+
+    weights = {
+        name: rec.exposures(local, trim(p), trim(d), plan, cap)[1:]
+        for name, (plan, cap) in rec.PLANS.items()
+    }
+    return {
+        "closed": {k: market[k][begin:end].copy() for k in "ohlcf"},
+        "decision": int(hours[-1]) + 1,
+        "scores": p[hours[-1]].copy(),
+        "sides": d[hours[-1]].copy(),
+        "weights": weights,
+        "end": end,
+        "begin": begin,
+    }
+
+
+def load(path: Path, hour: int) -> dict[str, Any]:
+    frozen = rec.load_history(path)
+    first = len(frozen["c"])
+    if hour < BEGIN or first > BEGIN:
+        raise ValueError("History boundary")
+    market = rec.add_new_days(frozen, hour)
+    validate({k: market[k][first:] for k in "ohlcf"})
+    return prepare(market, BEGIN, rec.quarters(rec.START, hour))
+
+
+def snapshot(frame: dict[str, Any], bar: dict[str, Any]) -> dict[str, Any]:
+    market = {k: np.vstack((frame["closed"][k], bar[k])) for k in "ohlcf"}
+    plans = []
+    for name, w in frame["weights"].items():
+        result = rec.measure(market, w, 0, len(w))
+        result.pop("cagr_pct")  # No annualisation of an incomplete window.
+        exposure = 0.0 if result["liquidated"] else float(np.abs(w[-1]).sum())
+        plans.append({"name": name, "exposure": exposure, **result})
+    main = next(iter(frame["weights"].values()))
+    changes = np.diff(main, axis=0, prepend=np.zeros((1, 4)))
+    gross = np.abs(main).sum(1)
+    worst = (
+        np.where(
+            main > 0, main * (market["l"] / market["o"] - 1), main * (market["h"] / market["o"] - 1)
+        ).sum(1)
+        - np.abs(changes).sum(1) * rec.COST
+    )
+    dead = np.flatnonzero((gross > 0) & (1 + worst <= 0.02 * gross))
+    stop = int(dead[0]) + 1 if len(dead) else len(main)
+    events = []
+    for t, q in np.argwhere(np.abs(changes[:stop]) > 1e-12)[-20:][::-1]:
+        events.append(
+            {
+                "at": stamp(frame["begin"] + int(t)),
+                "coin": rec.COINS[q],
+                "before": float(main[t - 1, q]) if t else 0.0,
+                "after": float(main[t, q]),
+                "open": float(market["o"][t, q]),
+            }
+        )
+    coins = [
+        {
+            "coin": coin,
+            "score": float(frame["scores"][q]),
+            "side": int(frame["sides"][q]),
+            "price": float(bar["c"][q]),
+            "weight": 0.0 if len(dead) else float(main[-1, q]),
+        }
+        for q, coin in enumerate(rec.COINS)
+    ]
+    return {
+        "decision": stamp(frame["decision"]),
+        "hour": stamp(frame["end"]),
+        "coins": coins,
+        "plans": plans,
+        "events": events,
+    }
+
+
+def write(folder: Path, report: dict[str, Any]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = folder / f".paper-{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
+    tmp.replace(folder / "d120-paper.json")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--watch", action="store_true")
+    args = parser.parse_args()
+    frame = None
+    while True:
+        try:
+            hour = current_hour()
+            if frame is None or hour != frame["end"]:
+                frame = load(args.data / "d120-history.npz", hour)
+            at = datetime.now(UTC)
+            result = snapshot(frame, live_bar(hour))
+            if current_hour() != hour or (datetime.now(UTC) - at).total_seconds() > 45:
+                raise ValueError("Quote too old")
+            write(args.out, result | {"at": at.isoformat()})
+            print(at.isoformat(), "updated", result["decision"], flush=True)
+        except (Exception, SystemExit) as exc:
+            print(
+                datetime.now(UTC).isoformat(),
+                "unavailable",
+                type(exc).__name__,
+                file=sys.stderr,
+                flush=True,
+            )
+            if not args.watch:
+                raise
+        if not args.watch:
+            break
+        time.sleep(60)
+
+
+if __name__ == "__main__":
+    main()

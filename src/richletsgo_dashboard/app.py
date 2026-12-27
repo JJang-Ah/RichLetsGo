@@ -8,7 +8,7 @@ to the Trader (disabled until M5-01b).
 import secrets
 import time
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import fmt, research
+from . import fmt, paper, research
 from .charts import Series, line_chart, sparkline
 from .control import COMMANDS, TraderClient
 from .security import HEADERS, Auth, allowed_hosts, same_origin
@@ -34,6 +34,7 @@ PAGES = (
     ("orders", "/orders", "주문·체결"),
     ("logs", "/logs", "기록"),
     ("decisions", "/decisions", "결정·AI"),
+    ("paper", "/paper", "가상매매"),
     ("research", "/research", "모의 기록"),
     ("control", "/control", "제어"),
 )
@@ -99,6 +100,7 @@ def create_app(
     *,
     port: int,
     research_file: Path | None = None,
+    paper_dir: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     previous_revoke = auth.on_revoke
@@ -185,6 +187,26 @@ def create_app(
             spark=sparkline([(p.at, p.equity) for p in pts], "최근 7일 평가액 추이"),
             tone=tone(snap.overview.pause_state),
         )
+
+    def provisional() -> dict[str, Any]:
+        now = datetime.now(UTC)
+        frame = paper.read(paper_dir, now)
+        return {
+            "hour": frame.hour.isoformat() if frame else None,
+            "delayed": frame is None or now - frame.at > timedelta(seconds=150),
+            "fields": frame.fields() if frame else {},
+            "frame": frame,
+        }
+
+    @app.get("/api/paper")
+    def paper_status() -> JSONResponse:
+        values = provisional()
+        del values["frame"]
+        return JSONResponse(values)
+
+    @app.get("/paper", response_class=HTMLResponse)
+    def paper_view(request: Request) -> HTMLResponse:
+        return page(request, "paper", source.snapshot(), labels=research.PLANS, **provisional())
 
     @app.get("/research", response_class=HTMLResponse)
     def research_page(request: Request) -> HTMLResponse:

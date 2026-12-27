@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% macro value(key) %}<span class="figure" data-paper="{{ key }}">{{ fields[key] }}</span>{% endmacro %}
+{% block main %}
+<div id="paper" data-hour="{{ hour or '' }}">
+<section class="card portfolio">
+  <div class="section-title"><h2>D120 · 주 전략</h2><span class="pill">모의 전용 · 주문 없음</span></div>
+  <p class="flag" id="lag" role="status"{% if not delayed %} hidden{% endif %}>{{ '갱신 지연 · 마지막 기록입니다.' if frame else '가상매매 기록 대기 중 · 연결된 자료가 없습니다.' }}</p>
+  {% if frame %}
+  <dl class="metrics">
+    <div><dt>누적 수익률</dt><dd>{{ value('total') }}</dd></div>
+    <div><dt>현재 총 비중</dt><dd>{{ value('exp-0') }}</dd></div>
+    <div><dt>최대 낙폭</dt><dd>{{ value('risk-0') }}</dd></div>
+  </dl>
+  <div class="section-title">
+    <span class="stamp">판단 {{ frame.decision | kst('%m.%d %H:%M') }} · 가격 조회 {{ value('at') }} KST</span>
+    <a href="/research">완료된 일별 기록 ↗</a>
+  </div>
+  {% endif %}
+</section>
+{% if frame %}
+<section class="panel">
+  <div class="section-title"><h2>코인별 판단</h2><span class="muted">4시간마다 판단 · 약 1분마다 가격 조회</span></div>
+  <p class="muted">97점 이상일 때 새 비중을 반영합니다. 각 판단은 24시간 동안 유지되며 현재 비중은 이전 판단과 합산한 값입니다.</p>
+  <div class="coins">
+  {% for c in frame.coins %}
+    <article class="{{ 'qualifies' if c.score >= 97 and c.side }}">
+      <div class="section-title"><b>{{ c.coin[:-4] }}</b><span class="{{ 'up' if c.side == 1 else 'down' if c.side == -1 }}">{{ {1:'롱',-1:'숏',0:'중립'}[c.side] }}</span></div>
+      <strong class="figure">{{ c.score | money }}</strong> 점
+      <meter min="0" max="100" value="{{ c.score }}" aria-label="{{ c.coin }} 점수"></meter>
+      <small>{{ '대기 · 97점 미만' if c.score < 97 else '기준 충족' if c.side else '대기 · 방향 없음' }}</small>
+      <p>{{ value(c.coin) }} <small>USDT</small></p>
+      <small>현재 비중 {{ value(c.coin ~ '-weight') }}</small>
+    </article>
+  {% endfor %}
+  </div>
+</section>
+<section class="card">
+  <h2>전략별 잠정 성적</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>전략</th><th class="r">누적</th><th class="r">최대 낙폭</th><th class="r">현재 총 비중</th><th class="r">수익 / 기회</th></tr></thead>
+    <tbody>{% for plan in frame.plans %}<tr>
+      <th scope="row">{{ labels[plan.name] }}{% if loop.first %} <span class="up">주 전략</span>{% endif %}</th>
+      {% set idx=loop.index0 %}{% for key in ['total','risk','exp','won'] %}<td class="r">{{ value(key ~ '-' ~ idx) }}</td>{% endfor %}
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="stamp">2026.12.24 09:00 KST부터 · 비중 변경 편도 0.075%와 정산된 펀딩 반영 · 현재 봉 포함 · 수익 기회 수는 진행 중인 기회도 포함</p>
+</section>
+<section class="card">
+  <h2>주 전략 비중 변경 · 최근 20건</h2>
+  {% if frame.events %}
+  <div class="scroll"><table><thead><tr><th>시각</th><th>계약</th><th>변경 전</th><th>변경 후</th><th>시가 (USDT)</th></tr></thead>
+  <tbody>{% for e in frame.events %}<tr><td>{{ e.at|kst }}</td><td>{{ e.coin }}</td><td>{{ e.before|pct }}</td><td>{{ e.after|pct }}</td><td>{{ e.open|num }}</td></tr>{% endfor %}</tbody></table></div>
+  {% else %}<p class="empty">아직 비중 변경이 없습니다.</p>{% endif %}
+</section>
+{% endif %}
+<p class="muted">공개 시세로 재구성한 잠정치입니다. 상단 Trader 표시는 제어 연결 상태입니다. 데모 계좌의 잔고·정지 상태와 독립적이며 실제 주문을 보내지 않습니다.</p>
+</div>
+{% endblock %}
