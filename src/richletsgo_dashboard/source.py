@@ -33,6 +33,7 @@ class Overview:
     last_fill: datetime | None
     key_expires_in_days: int | None
     ai_mode: str
+    measured_at: datetime | None = None
     sample: bool = False  # True for FakeSource: shown as a banner on every screen
 
 
@@ -62,7 +63,7 @@ class Position:
 class EquityPoint:
     at: datetime
     equity: Decimal
-    drawdown: Decimal
+    drawdown: Decimal | None
 
 
 @dataclass(frozen=True)
@@ -142,14 +143,18 @@ class FakeSource:
     def snapshot(self) -> Snapshot:
         now = self.now
         equity, peak, points = D("10000"), D("10000"), []
+        from random import Random
+
+        rng = Random(47)
         for i in range(24 * 30):
-            step = D((i * 37) % 23 - 11) * D("1.7")
+            step = D(rng.randint(-1400, 1520)) / 100
             equity += step
             peak = max(peak, equity)
             points.append(
                 EquityPoint(now - timedelta(hours=24 * 30 - i), equity, (peak - equity) / peak)
             )
         last = points[-1]
+        assert last.drawdown is not None
         overview = Overview(
             environment=self.environment,
             account_id="demo-sub-1" if self.environment == "demo" else "live-sub-1",
@@ -171,6 +176,7 @@ class FakeSource:
             last_fill=now - timedelta(hours=3, minutes=5),
             key_expires_in_days=41,
             ai_mode="disabled",
+            measured_at=last.at,
             sample=True,
         )
         positions = [

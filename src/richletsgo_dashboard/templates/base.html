@@ -12,8 +12,8 @@
 <aside class="rail">
   <div class="brand">
     <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-      <rect width="32" height="32" rx="10" fill="#4767ef"/>
-      <path d="M9 22v-4m7 4v-9m7 9V8" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"/>
+      <rect width="32" height="32" rx="10" fill="#59e3bd"/>
+      <path d="M9 22v-4m7 4v-9m7 9V8" fill="none" stroke="#09241f" stroke-width="3.5" stroke-linecap="round"/>
     </svg>
     RichLetsGo
   </div>
@@ -24,6 +24,7 @@
     "orders": "M4 7h16l-4-4M20 17H4l4 4",
     "logs": "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4",
     "decisions": "M12 2q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10M19 2v5M16.5 4.5h5",
+    "research": "M9 3h6M10 3v6l-6 10q-1 2 2 2h12q3 0 2-2L14 9V3M8 14h8",
     "control": "M3 7h4m6 0h8M3 17h9m6 0h3M7 7a3 3 0 1 0 6 0 3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0 3 3 0 1 0-6 0"
   } %}
   <nav class="tabs" aria-label="화면">
@@ -34,6 +35,7 @@
     </a>
     {% endfor %}
   </nav>
+  <div class="rail-note">BYBIT <span> / </span> USDT<br>무기한 계약</div>
 </aside>
 <header class="top">
   <div class="identity">
@@ -41,6 +43,8 @@
     <span class="account">{{ o.account_id }}</span>
   </div>
   <div class="status" id="live-status">
+    <span id="freshness" role="status">상태 갱신 · 10초</span>
+    <button class="mode" id="mode" type="button" aria-label="화면 테마 전환">◐</button>
     {% if page != 'overview' %}<span class="pill pause-{{ o.pause_state | lower }}" data-field="pause">{{ pause_label }}</span>{% endif %}
     <span class="pill {{ 'ok' if trader else 'off' }}" data-field="trader">Trader {{ '연결됨' if trader else '미연결' }}</span>
   </div>

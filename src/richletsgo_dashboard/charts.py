@@ -99,7 +99,7 @@ def line_chart(series: Series) -> Markup:
     )
 
 
-SPARK_W, SPARK_H = 600, 96
+SPARK_W, SPARK_H = 600, 136
 
 
 def sparkline(points: Sequence[tuple[datetime, Decimal]], label: str) -> Markup:
@@ -128,6 +128,10 @@ def sparkline(points: Sequence[tuple[datetime, Decimal]], label: str) -> Markup:
     return Markup(
         '<svg class="spark" viewBox="0 0 {w} {h}" preserveAspectRatio="none" role="img" '
         'aria-label="{label}">'
+        '<defs><linearGradient id="wash" x1="0" y1="0" x2="0" y2="1">'
+        '<stop stop-color="currentColor" stop-opacity=".30"/>'
+        '<stop offset="1" stop-color="currentColor" stop-opacity="0"/>'
+        "</linearGradient></defs>"
         '<path class="spark-area" d="{area}"/>'
         '<path class="spark-line" d="{line}"/>'
         '<circle class="spark-end" cx="{ex:.1f}" cy="{ey:.1f}" r="3.5"/>'

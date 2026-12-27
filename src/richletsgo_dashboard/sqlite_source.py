@@ -15,12 +15,14 @@ import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from richletsgo.domain.clock import trading_day_start
 from richletsgo.portfolio.models import StrategyBook
+from richletsgo.risk.equity import AccountSnapshot, EquityTracker, TrackerState
 from richletsgo.risk.pause import PauseKind, PauseState
 from richletsgo.risk.records import DecisionRecord
 from richletsgo.storage.codec import EPOCH, decode
@@ -29,6 +31,7 @@ from richletsgo.storage.sqlite import open_readonly
 
 from .source import (
     Decision,
+    EquityPoint,
     Fill,
     LogEntry,
     Order,
@@ -77,24 +80,37 @@ class SqliteSource:
             finally:
                 connection.rollback()
 
-    def snapshot(self) -> Snapshot:
+    def snapshot(self, *, history: bool = False) -> Snapshot:
         with self._connect() as c:
             account = str(c.execute("SELECT value FROM meta WHERE key='account_id'").fetchone()[0])
             rows = self._rows(c, account)
+            points = self._history(c, account) if history else []
         orders: list[Any] = rows["orders"]
         fills: list[FillRecord] = rows["fills"]
         books: list[StrategyBook] = rows["books"]
         decisions: list[DecisionRecord] = rows["decisions"]
         pauses: PauseState = rows["pauses"]
         state, reasons = self._pause(pauses)
+        saved = rows["tracker"]
+        tracker = (
+            EquityTracker(saved)
+            if isinstance(saved, TrackerState) and saved.equity_confirmed
+            else None
+        )
+        today = trading_day_start(datetime.now(UTC))
         overview = Overview(
             environment=self.environment,
             account_id=account,
             pause_state=state,
             pause_reasons=reasons,
-            equity=None,
-            today_pnl=None,
-            drawdown=None,
+            equity=tracker.equity if tracker else None,
+            measured_at=tracker.state.latest.at if tracker else None,
+            today_pnl=tracker.daily_pnl
+            if tracker
+            and tracker.day_start == today
+            and trading_day_start(tracker.state.latest.at) == today
+            else None,
+            drawdown=tracker.drawdown_ratio if tracker else None,
             limits=(),
             last_closed_bar=None,
             last_fill=max((f.event.exec_time for f in fills), default=None),
@@ -103,6 +119,7 @@ class SqliteSource:
         )
         return Snapshot(
             overview=overview,
+            equity=points,
             positions=[self._position(b) for b in books if b.qty != 0],
             orders=[self._order(o) for o in orders],
             fills=[self._fill(f) for f in fills],
@@ -136,6 +153,10 @@ class SqliteSource:
             )
         ]
 
+        saved = c.execute(
+            "SELECT payload FROM risk_states WHERE account_id=? AND key='equity_tracker'",
+            (account,),
+        ).fetchone()
         pause_row = c.execute(
             "SELECT payload FROM risk_states WHERE account_id=? AND key='pauses'", (account,)
         ).fetchone()
@@ -148,6 +169,7 @@ class SqliteSource:
             )
         ]
         return {
+            "tracker": decode(saved[0]) if saved else None,
             "orders": orders,
             "fills": newest("fills"),
             "decisions": newest("decisions"),
@@ -160,6 +182,25 @@ class SqliteSource:
             "pauses": PauseState.from_json(json.loads(pause_row[0])) if pause_row else PauseState(),
             "commands": commands,
         }
+
+    @staticmethod
+    def _history(c: sqlite3.Connection, account: str) -> list[EquityPoint]:
+        # Only completed account stages. During replay the actual observation can be
+        # much later than the boundary. No old risk peaks can be inferred from these.
+        rows = c.execute(
+            "SELECT i.payload FROM boundary_inputs i WHERE i.account_id=? "
+            "AND i.key GLOB 'boundary_input:*:account' AND EXISTS ("
+            "SELECT 1 FROM boundary_checkpoints p WHERE p.account_id=i.account_id "
+            "AND p.key='boundary_checkpoint:' || substr(i.key,16) AND p.payload='true') "
+            "ORDER BY i.key DESC LIMIT 721",
+            (account,),
+        )
+        values: dict[datetime, Decimal] = {}
+        for (payload,) in rows:
+            snapshot, _ = decode(payload)
+            if isinstance(snapshot, AccountSnapshot):
+                values.setdefault(snapshot.at, snapshot.equity)
+        return [EquityPoint(t, values[t], None) for t in sorted(values)]
 
     @staticmethod
     def _pause(pauses: PauseState) -> tuple[str, tuple[str, ...]]:

@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import fmt
+from . import fmt, research
 from .charts import Series, line_chart, sparkline
 from .control import COMMANDS, TraderClient
 from .security import HEADERS, Auth, allowed_hosts, same_origin
@@ -34,12 +34,13 @@ PAGES = (
     ("orders", "/orders", "주문·체결"),
     ("logs", "/logs", "기록"),
     ("decisions", "/decisions", "결정·AI"),
+    ("research", "/research", "모의 기록"),
     ("control", "/control", "제어"),
 )
 ORDER_FILTERS = ("all", "open", "unknown", "closed")
 OPEN_STATES = {"CREATED", "SUBMITTED", "OPEN", "PARTIALLY_FILLED"}
 PAUSE_LABELS = {
-    "ACTIVE": "정상",
+    "ACTIVE": "계좌 전체 정지 없음",
     "ENTRY_PAUSED_MANUAL": "신규 진입 정지(수동)",
     "ENTRY_PAUSED_SYSTEM": "신규 진입 정지(시스템)",
     "ENTRY_PAUSED_RISK": "신규 진입 정지(위험 한도)",
@@ -68,12 +69,36 @@ def attention(snap: Snapshot, warn: Decimal) -> list[tuple[str, str]]:
     return items
 
 
+def summary(snap: Snapshot) -> dict[str, Any]:
+    fills = sorted(snap.fills, key=lambda f: f.at, reverse=True)[:20]
+    return {
+        "measured_at": fmt.kst(snap.overview.measured_at),
+        "last_fill": fmt.kst(snap.overview.last_fill),
+        "position_count": len(snap.positions),
+        "fees": fmt.num(sum((f.fee for f in fills), Decimal(0))) if fills else "-",
+        "fill_count": len(fills),
+        "holdings": [
+            [
+                p.symbol,
+                p.strategy,
+                "롱" if p.side == "Buy" else "숏",
+                fmt.num(p.quantity),
+                fmt.num(p.entry_price),
+                fmt.num(p.stop_price),
+                "일치" if p.fully_protected else "확인 필요",
+            ]
+            for p in snap.positions
+        ],
+    }
+
+
 def create_app(
     source: DashboardSource,
     auth: Auth,
     trader: TraderClient,
     *,
     port: int,
+    research_file: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     previous_revoke = auth.on_revoke
@@ -133,9 +158,16 @@ def create_app(
         }
         return templates.TemplateResponse(request, f"{name}.html", context)
 
+    def chart_snapshot() -> Snapshot:
+        from .sqlite_source import SqliteSource
+
+        if isinstance(source, SqliteSource):
+            return source.snapshot(history=True)
+        return source.snapshot()
+
     @app.get("/", response_class=HTMLResponse)
     def overview(request: Request) -> HTMLResponse:
-        snap = source.snapshot()
+        snap = chart_snapshot()
         pts = snap.equity
         if pts:
             pts = [p for p in pts if p.at >= pts[-1].at - timedelta(days=7)]
@@ -143,10 +175,21 @@ def create_app(
             request,
             "overview",
             snap,
+            stats=summary(snap),
+            dates=[fmt.kst(pts[round(i * (len(pts) - 1) / 4)].at, "%m.%d") for i in range(5)]
+            if pts
+            else [],
             warn=WARN,
             attention=attention(snap, WARN),
             spark=sparkline([(p.at, p.equity) for p in pts], "최근 7일 평가액 추이"),
             tone=tone(snap.overview.pause_state),
+        )
+
+    @app.get("/research", response_class=HTMLResponse)
+    def research_page(request: Request) -> HTMLResponse:
+        snap = source.snapshot()
+        return page(
+            request, "research", snap, report=research.read(research_file, snap.overview.sample)
         )
 
     @app.get("/positions", response_class=HTMLResponse)
@@ -156,7 +199,7 @@ def create_app(
 
     @app.get("/equity", response_class=HTMLResponse)
     def equity(request: Request, range: str = "7d") -> HTMLResponse:  # noqa: A002
-        snap = source.snapshot()
+        snap = chart_snapshot()
         span = RANGES.get(range, RANGES["7d"])
         pts = snap.equity
         if span is not None and pts:
@@ -164,7 +207,11 @@ def create_app(
         charts = (
             line_chart(Series("평가액 (USDT)", [(p.at, p.equity) for p in pts], "money")),
             line_chart(
-                Series("위험 기준 최고점 대비 낙폭", [(p.at, -p.drawdown) for p in pts], "pct")
+                Series(
+                    "위험 기준 최고점 대비 낙폭",
+                    [(p.at, -p.drawdown) for p in pts if p.drawdown is not None],
+                    "pct",
+                )
             ),
         )
         return page(
@@ -220,6 +267,7 @@ def create_app(
         o = snap.overview
         return JSONResponse(
             {
+                **summary(snap),
                 "attention": [{"text": text, "href": href} for text, href in attention(snap, WARN)],
                 "pause": PAUSE_LABELS.get(o.pause_state, o.pause_state),
                 "pause_state": o.pause_state,
