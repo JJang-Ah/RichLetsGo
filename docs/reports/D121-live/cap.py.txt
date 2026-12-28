@@ -1,0 +1,71 @@
+"""How often an exposure cap would leave out orders on the 254 known weeks, 250 USDT (M2-22e, K1).
+
+Run from the repository root with --data. Counts and falls only: the return is not printed, so
+that the cap is not chosen by it. No network, keys or orders.
+"""
+import argparse, json, sys
+from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, "tools")
+import d121_replay as study
+import d121_rules as rules
+import d121_small as small
+import d121_small_replay as replay
+
+
+class Capped(small.SmallAccount):
+    cap, market, left, over = None, None, None, None
+
+    def judge(self, order, spec):
+        q, held = order.quantity, self.books[order.strategy].quantity.get(order.symbol, 0)
+        net = self.net().get(order.symbol, 0)
+        safe = held * q < 0 and net * q < 0 and abs(q) <= min(abs(held), abs(net))
+        if self.cap is not None and not safe:
+            gross = sum(
+                abs(x) * small.exact(rules.valid_bar(self.market, s, self.hour)[0])
+                for b in self.books.values() for s, x in b.quantity.items()
+            ) + (abs(held + q) - abs(held)) * order.price
+            if gross > self.cap * self.equity:
+                self.left.append((self.hour, order.strategy, order.symbol))
+                return small.Skip(self.hour, order.strategy, order.symbol, order.kind, "cap", gross)
+        return super().judge(order, spec)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--data", type=Path, required=True)
+    a = p.parse_args()
+    study.check_inputs(a.data)
+    reports = study.ROOT / "docs/reports"
+    symbols = (reports / "D121-exploration/symbols.txt").read_text(encoding="utf-8").split()
+    history = study.load_history(a.data, symbols, reports / "D98-pool.json")
+    weeks = [study.decide(history, h, []) for h in range(study.FIRST, study.END - 1, study.WEEK)]
+    traded = sorted({s for w in weeks for s in w["weights"]} | set(study.rec.COINS))
+    study.load_traded(history, a.data, traded)
+    base = study.confidence_base(
+        study.rec.load_history(a.data / "d120-history.npz"), study.stamp(study.FIRST)[:10])
+    shift = (study.ORIGIN - study.ms(str(study.rec.ORIGIN))) // study.HOUR_MS
+    specs = small.load_specs(reports / "D121-small/specs.csv")
+    small.SmallAccount, Capped.market = Capped, history
+    replay.REASONS["cap"] = "상한"
+    kept = json.loads((reports / "D121-small/result.json").read_text("utf-8"))["자본별"]["250"]
+    for cap in (None, Decimal("1.5"), Decimal(1)):
+        Capped.cap, Capped.left = cap, []
+        out = replay.run(history, weeks, study.END,
+                         lambda h, f: study.delayed(base, shift, h, f), 250, specs)["report"]
+        if cap is None and out != kept:
+            raise SystemExit("without a cap this is not the published 250 USDT result")
+        n = Capped.left
+        print(cap, {
+            "left out": len(n), "hours": len({h for h, *_ in n}),
+            "weeks": len({(h - 1) // 168 for h, *_ in n}),
+            "R": sum(s == "R" for _, s, _ in n), "D": sum(s == "D" for _, s, _ in n),
+            "sent": out["집계"]["R 주문"] + out["집계"]["D 주문"],
+            "highest": round(out["최대 노출 배수"], 4),
+            "largest fall %": round(out["성과"]["최대낙폭%"], 2),
+            "worst week %": round(out["성과"]["최악주%"], 2),
+        }, flush=True)
+
+
+main()
