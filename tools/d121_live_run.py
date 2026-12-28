@@ -1,0 +1,805 @@
+"""Runs the D121 live desk against the demo account (M2-22e, PR 2).
+
+    begin     take over an empty demo account and fix the first Monday
+    activate  allow new risk for exactly these values and this code
+    run       look, decide, save, send; protection goes on even while new risk is locked
+    pause, unpause, absent ORDER   leave a wish for the running program
+
+The configuration file has to name every value (K1-K12): there are no defaults. Only `begin` and
+`run` open a connection, and only to the demo account.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import sqlite3
+import sys
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field, fields, replace
+from datetime import UTC, datetime
+from decimal import Decimal
+from functools import partial
+from pathlib import Path
+from typing import Any, cast
+
+import aiohttp
+import d121_feed as feeds
+import d121_live as live
+import d121_live_books as ledger
+import d121_live_bybit as bybit
+import d121_live_orders as pieces
+import d121_live_targets as targets
+import d121_record as record
+import d121_rules as rules
+
+from richletsgo.exchange.bybit import rest
+from richletsgo.exchange.bybit.gateway import BybitGateway
+from richletsgo.exchange.bybit.rest import AiohttpTransport, RestClient
+from richletsgo.exchange.bybit.streams import AiohttpSockets, StreamRunner
+from richletsgo.keystore import KeyStore, windows_backend
+from richletsgo.notify.bot import Bot, BotClient, BotError
+
+ZERO = Decimal(0)
+LAG = 10_000  # the exchange's lists may trail its trades by this much
+OVERLAP = 300_000  # read again before the last known moment
+SHOWN = 10_000  # an accepted order that is not shown for this long counts as unanswered
+SETTLED = 600_000  # after this, an hour without a published rate had no settlement
+QUICK, CALM = 1.0, 5.0  # seconds between looks
+FRESH, STALE = 60_000, 600_000  # age of contract limits inside and outside the window
+TOKEN = "richletsgo/telegram-bot"
+CODE = (*record.FROZEN, "tools/d121_live*.py")
+
+Signal = targets.Targets | targets.Missing
+
+
+# --- configuration --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Config:
+    account: str
+    capital: Decimal
+    rounding: Decimal
+    decision: str  # number of the decision that allows these values
+    limits: live.Limits
+    telegram_chat: int | None
+    status: Path  # of the registered recorder, only read
+    inputs: Path
+    data: Path  # this program's own folder
+
+    def fingerprint(self) -> str:
+        """Another account, value, decision or version of the code locks new risk (L23)."""
+        body = {k: v for k, v in asdict(self).items() if not isinstance(v, Path)}
+        del body["telegram_chat"]
+        body |= {"env": bybit.ENV, "code": code()}
+        return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def code() -> str:
+    found = sorted({p for name in CODE for p in record.ROOT.glob(name)})
+    found += sorted(Path(rest.__file__).parent.glob("*.py"))  # the package that is really in use
+    text = b"".join(p.read_bytes().replace(b"\r\n", b"\n") for p in found)
+    return hashlib.sha256(text).hexdigest()
+
+
+def exactly(body: Any, names: set[str], what: str) -> dict[str, Any]:
+    if not isinstance(body, dict) or set(body) != names:
+        given = set(body) if isinstance(body, dict) else set()
+        wrong = ", ".join(sorted(given ^ names))
+        raise SystemExit(f"{what}: every value has to be named, no more and no fewer ({wrong})")
+    return body
+
+
+def money(value: Any) -> Decimal:
+    if not isinstance(value, str) or not Decimal(value).is_finite():
+        raise ValueError(f"{value!r} is not an amount in quotes")
+    return Decimal(value)
+
+
+def whole(value: Any) -> int:
+    if type(value) is not int:
+        raise ValueError(f"{value!r} is not a whole number")
+    return value
+
+
+def read_config(path: Path) -> Config:
+    """Nothing is filled in: a value that is not named stops the program."""
+    names = {f.name for f in fields(Config)}
+    body = exactly(json.loads(path.read_text("utf-8")), names, "configuration")
+    given = exactly(body["limits"], {f.name for f in fields(live.Limits)}, "limits")
+    try:
+        values: dict[str, Any] = {}
+        for name, value in given.items():
+            if name in ("daily_basis", "on_fall"):
+                values[name] = value
+            elif name == "quote_age":
+                values[name] = whole(value)
+            elif value is None and name in ("outage", "shares", "rest"):
+                values[name] = None  # an exception the user has written down
+            elif name == "outage":
+                values[name] = whole(value)
+            elif name == "shares":
+                values[name] = {k: money(v) for k, v in value.items()}
+            elif name == "rest":
+                pause = exactly(value, {f.name for f in fields(live.Rest)}, "rest")
+                values[name] = live.Rest(**{k: whole(v) for k, v in pause.items()})
+            else:
+                values[name] = money(value)
+        account, decision, chat = body["account"], body["decision"], body["telegram_chat"]
+        if not (isinstance(account, str) and account.isdigit() and isinstance(decision, str)):
+            raise ValueError("the account or the decision is missing")
+        places = {k: path.resolve().parent / body[k] for k in ("status", "inputs", "data")}
+        return Config(
+            account=account,
+            capital=money(body["capital"]),
+            rounding=money(body["rounding"]),
+            decision=decision,
+            limits=live.Limits(**values),
+            telegram_chat=None if chat is None else whole(chat),
+            **places,
+        )
+    except (ArithmeticError, AttributeError, TypeError, ValueError, rules.Hold) as problem:
+        raise SystemExit(f"configuration: {problem}") from None
+
+
+# --- the file -------------------------------------------------------------------------------
+
+
+@dataclass
+class Link:
+    """What the connection has to remember beside the desk's own state."""
+
+    begun: int
+    known: int  # executions and the log are complete up to here
+    rated: int  # last hour whose settlements of cancelled-out holdings were looked up
+    moved: dict[str, str] = field(default_factory=dict)  # deposits and withdrawals
+    unsure: dict[str, int] = field(default_factory=dict)  # stop changes without an answer
+    asked: dict[str, list[str]] = field(default_factory=dict)  # stop prices we asked for
+    sent: dict[str, int] = field(default_factory=dict)  # orders whose end is not known yet
+    wish: int = 0  # the last one that was carried out
+
+
+SCHEMA = """
+create table if not exists identity(id int primary key, env text, account text);
+create table if not exists kept(name text primary key, body text);
+create table if not exists sent(id text primary key, at int, symbol text, quantity text,
+  kind text, reduce_only int, stop text, last text, mark text, quoted int, answer text);
+create table if not exists alerts(id integer primary key, at int, urgent int, text text, told int);
+create table if not exists wishes(id integer primary key, at int, what text, answer text);
+"""
+
+
+class Store:
+    """The desk's file. It belongs to one account of one environment for good (L22)."""
+
+    def __init__(self, path: Path, account: str) -> None:
+        self.db = sqlite3.connect(path, timeout=5)
+        self.db.execute("pragma synchronous=full")
+        self.db.executescript(SCHEMA)
+        row = self.db.execute("select env, account from identity").fetchone()
+        if row is None:
+            with self.db:
+                self.db.execute("insert into identity values(0, ?, ?)", (bybit.ENV, account))
+        elif row != (bybit.ENV, account):
+            raise SystemExit("this file belongs to another account")
+        self._last: dict[str, str] = {}
+
+    def load(self) -> tuple[live.State, Link] | None:
+        kept = dict(self.db.execute("select name, body from kept").fetchall())
+        if not kept:
+            return None
+        return live.restore(kept["desk"]), Link(**json.loads(kept["link"]))
+
+    def save(self, state: live.State, link: Link) -> None:
+        now = {"desk": live.save(state), "link": json.dumps(asdict(link))}
+        if now != self._last:
+            with self.db:
+                self.db.executemany("insert or replace into kept values(?, ?)", now.items())
+            self._last = now
+
+    def note(self, order: live.Send, kind: str, at: int, quote: live.Quote | None) -> None:
+        """What an order was meant to be, beside its real executions (L4, L24)."""
+        seen = (str(quote.last), str(quote.mark), quote.at) if quote else (None, None, None)
+        stop = None if order.stop is None else str(order.stop)
+        row = (order.id, at, order.symbol, str(order.quantity), kind, order.reduce_only, stop)
+        with self.db:
+            self.db.execute(f"insert into sent values({', '.join('?' * 11)})", (*row, *seen, None))
+
+    def answer(self, order: str, told: str) -> None:
+        with self.db:
+            self.db.execute("update sent set answer = ? where id = ?", (told, order))
+
+    def alert(self, at: int, alert: live.Alert) -> None:
+        with self.db:
+            row = (at, alert.urgent, alert.text)
+            self.db.execute("insert into alerts(at, urgent, text) values(?, ?, ?)", row)
+
+    def untold(self) -> tuple[int, int, str] | None:
+        found = self.db.execute(
+            "select id, urgent, text from alerts where told is null order by id limit 1"
+        ).fetchone()
+        return cast(tuple[int, int, str] | None, found)
+
+    def told(self, alert: int, at: int) -> None:
+        with self.db:
+            self.db.execute("update alerts set told = ? where id = ?", (at, alert))
+
+    def wish(self, what: str, at: int) -> None:
+        with self.db:
+            self.db.execute("insert into wishes(at, what) values(?, ?)", (at, what))
+
+    def wishes(self, after: int) -> list[tuple[int, str]]:
+        found = self.db.execute("select id, what from wishes where id > ? order by id", (after,))
+        return found.fetchall()
+
+    def grant(self, wish: int, answer: str) -> None:
+        with self.db:
+            self.db.execute("update wishes set answer = ? where id = ?", (answer, wish))
+
+
+@contextmanager
+def alone(folder: Path) -> Iterator[None]:
+    """One program per folder. Windows lets go of the lock when the program ends in any way."""
+    db = sqlite3.connect(folder / "lock.sqlite", timeout=0)
+    try:
+        db.execute("begin exclusive")
+    except sqlite3.OperationalError:
+        db.close()
+        raise SystemExit("this account already has a running program") from None
+    try:
+        yield
+    finally:
+        db.close()
+
+
+# --- one round ------------------------------------------------------------------------------
+
+
+class Watcher:
+    """The private stream only says that something happened. What it was, is asked for."""
+
+    def __init__(self, rest: RestClient) -> None:
+        self.rest, self.up, self.wake = rest, False, asyncio.Event()
+
+    def stream_state(self, connected: bool) -> None:
+        self.up = connected
+        self.wake.set()
+
+    def synchronized(self, success: bool) -> None:
+        pass  # every look asks the account anew before anything is sent
+
+    async def check_settings(self) -> bool:
+        return True
+
+    async def check_clock(self) -> bool:
+        return True
+
+    async def synchronize(self) -> bool:
+        return True
+
+    async def on_private_message(self, message: dict[str, Any]) -> None:
+        self.wake.set()
+
+
+class Runner:
+    def __init__(
+        self,
+        config: Config,
+        store: Store,
+        exchange: bybit.Exchange,
+        watcher: Watcher,
+        signal: Callable[[int], Signal],
+    ) -> None:
+        kept = store.load()
+        if kept is None:
+            raise SystemExit("this account was not taken over yet; use begin")
+        state, self.link = kept
+        self.config, self.store, self.exchange, self.watcher = config, store, exchange, watcher
+        self.signal, self.limits = signal, config.limits
+        self.desk = live.Desk(config.limits, bybit.ENV, config.fingerprint(), state, exchange.now())
+        self.contracts: dict[str, tuple[int, live.Contract]] = {}
+        self.clocked = -FRESH
+        self.failing: dict[str, int] = {}  # since when something has not worked
+        for order in self.desk.pending():
+            if order.final is None and order.id in self.link.sent:
+                self.desk.lose(order.id)  # it may have left just before the program ended
+            elif order.final is None:
+                self.desk.finish(order.id, ZERO)  # saved with another one, and never sent
+
+    def alert(self, text: str, urgent: bool = True) -> None:
+        self.tell([live.Alert(text, urgent)])
+
+    def tell(self, alerts: list[live.Alert]) -> None:
+        for alert in alerts:
+            print(datetime.now(UTC).isoformat()[:19], "URGENT" if alert.urgent else "", alert.text)
+            try:
+                self.store.alert(self.exchange.now(), alert)
+            except sqlite3.Error:
+                print("the alert could not be saved", file=sys.stderr)
+
+    def _book(self, name: str, work: Callable[[], None]) -> None:
+        """What contradicts the books stops new risk until somebody has looked at it."""
+        try:
+            work()
+        except rules.Hold as hold:
+            self.desk.state.strange[name] = str(hold)
+
+    # looking
+
+    async def tick(self) -> bool:
+        """One look and what follows from it. True when the next one should come soon."""
+        exchange, desk = self.exchange, self.desk
+        if exchange.now() - self.clocked >= FRESH:
+            await exchange.check_clock()
+            self.clocked = exchange.now()
+        if not exchange.proven and await exchange.identify() == bybit.FOREIGN:
+            text = "the key belongs to another account or may do more than trade"
+            self.tell(desk_warning(desk, "identity", text, exchange.now()))
+        await self._wishes()
+        look = await self._look() if exchange.proven else None
+        self._failing(look)
+        signal = self.signal(exchange.now())
+        facts = await self._facts(look, signal)
+        now = exchange.now()
+        try:
+            actions = desk.step(now, facts, signal)
+        except (rules.Hold, ArithmeticError, LookupError, ValueError) as problem:
+            text = f"the desk stopped: {problem!r}"
+            self.tell(desk_warning(desk, "step", text, now))
+            actions = self._protective(desk.out)
+        self.tell([a for a in actions if isinstance(a, live.Alert)])
+        for action in actions:
+            if isinstance(action, live.Send):
+                await self._send(action, facts.quotes.get(action.symbol), now)
+            elif isinstance(action, live.SetStop):
+                await self._set_stop(action)
+        self._save()
+        waiting = desk.pending() or desk.state.watch or desk.state.cleaning
+        return bool(waiting or any(not isinstance(a, live.Alert) for a in actions))
+
+    def _protective(self, out: list[live.Action]) -> list[live.Action]:
+        """What the desk had already decided for the account's safety. Nothing else goes out."""
+        kept = [a for a in out if not (isinstance(a, live.Send) and self._strategic(a.id))]
+        for order in self.desk.pending():
+            if order.final is None and order.id not in self.link.sent and not kept_id(kept, order):
+                self.desk.finish(order.id, ZERO)
+        going = {a.symbol for a in kept if isinstance(a, live.Send)}
+        return [a for a in kept if not (isinstance(a, live.SetStop) and a.symbol in going)]
+
+    def _failing(self, look: bybit.Look | None) -> None:
+        """Say so when new risk has been held back for a minute by the connection itself."""
+        now = self.exchange.now()
+        modes = look is None or (look.isolated and look.holdings.one_way)
+        for name, works in (
+            ("the private stream is down", self.watcher.up),
+            ("the clock differs from the exchange's or cannot be compared", self.exchange.in_time),
+            ("the account is not one-way with isolated margin", modes),
+            ("the account cannot be proven", self.exchange.proven),
+        ):
+            if works:
+                self.failing.pop(name, None)
+            elif now - self.failing.setdefault(name, now) >= live.REPEAT:
+                self.tell(desk_warning(self.desk, name, name, now))
+
+    def _strategic(self, order: str) -> bool:
+        return self.desk.journal.owners[order] in ledger.STRATEGIES
+
+    async def _look(self) -> bybit.Look | None:
+        """Read the account and book what is new."""
+        desk, link, exchange = self.desk, self.link, self.exchange
+        try:
+            await self._ends()
+            look = await exchange.look(max(link.begun, link.known - OVERLAP))
+            for fill in look.fills:
+                if desk.journal.fills.get(fill.id) != fill:
+                    await self._adopt(fill, look.stopped)
+                    self._book(fill.id, partial(desk.record, fill, exchange.now()))
+        except bybit.Unclear as problem:
+            print("no clear answer:", problem, file=sys.stderr)
+            return None
+        for paid in look.settlements:
+            if desk.journal.fundings.get(paid.id) != paid:
+                self._book(paid.id, partial(desk.settle, paid))
+        link.moved |= {k: str(v) for k, v in look.moved.items()}
+        if look.whole:
+            link.known = max(link.known, look.at - LAG)
+        else:
+            text = "executions older than a week cannot be read any more; the books have a gap"
+            self.tell(desk_warning(desk, "gap", text, exchange.now()))
+        for symbol, at in list(link.unsure.items()):
+            if look.at > at + 2 * bybit.WINDOW:  # by now it was carried out or never will be
+                del link.unsure[symbol]
+        await self._rates()
+        return look
+
+    async def _ends(self) -> None:
+        """Ask about every order whose end is unknown. It is never sent again."""
+        for order in self.desk.pending():
+            if order.final is not None:
+                continue
+            shown, filled = await self.exchange.ended(order)
+            if filled is not None:
+                self._book(order.id, partial(self.desk.finish, order.id, filled))
+                self.link.sent.pop(order.id, None)
+            elif not order.lost and not shown:
+                if self.exchange.now() - self.link.sent.get(order.id, 0) >= SHOWN:
+                    self.desk.lose(order.id)
+                    self.alert(f"{order.id} was accepted but is not shown")
+
+    async def _adopt(self, fill: ledger.Fill, stopped: frozenset[str]) -> None:
+        """A stop can fire before any look has seen it. It is ours if we asked for that price."""
+        state = self.desk.state
+        if fill.order not in stopped or fill.order in state.stop_ids:
+            return
+        stop = await self.exchange.stop(fill.symbol, fill.order)
+        if (
+            stop is not None
+            and (stop.kind, stop.mode, stop.trigger) == ("StopLoss", "Full", "LastPrice")
+            and stop.price is not None
+            and str(stop.price.normalize()) in self.link.asked.get(fill.symbol, [])
+        ):
+            self.desk.know_stop(fill.order, fill.symbol)
+
+    async def _rates(self) -> None:
+        """Settlements of holdings that cancel out, which the exchange never lists (L25-1)."""
+        link, journal = self.link, self.desk.journal
+        for hour in range(link.rated + 1, feeds.hour_of(link.known) + 1):
+            at = live.hour_ms(hour)
+            books = journal.books(until=at)
+            for symbol in books.symbols():
+                name = f"{symbol}@{at}"
+                if books.position(symbol) or name in journal.fundings:
+                    continue
+                try:
+                    found = await self.exchange.rate(symbol, at)
+                except bybit.Unclear:
+                    return  # asked again at the next look
+                if found is None and self.exchange.now() - at < SETTLED:
+                    return
+                if found is not None:
+                    paid = ledger.Funding(name, at, symbol, *found, None)
+                    self._book(name, partial(self.desk.settle, paid))
+            link.rated = hour
+
+    async def _facts(self, look: bybit.Look | None, signal: Signal) -> live.Facts:
+        exchange, desk = self.exchange, self.desk
+        symbols = set(desk.books.symbols())
+        if look is not None:
+            symbols |= set(look.holdings.positions)
+        if isinstance(signal, targets.Targets):
+            symbols |= set(signal.strength) | set(signal.confidence)
+        listed = sorted(s for s in symbols if s in exchange.listed)
+        contracts = {s: c for s in listed if (c := await self._contract(s)) is not None}
+        quotes = await asyncio.gather(*(exchange.quote(s) for s in listed))
+        held = look.holdings if look else bybit.Holdings({}, ZERO, ZERO, None, False)
+        return live.Facts(
+            quotes={s: q for s, q in zip(listed, quotes, strict=True) if q is not None},
+            contracts=contracts,
+            positions=held.positions,
+            stops=look.stops if look else (),
+            wallet=held.wallet,
+            unrealised=held.unrealised,
+            deposits=sum(map(Decimal, self.link.moved.values()), ZERO),
+            complete=self.link.known,
+            available=held.available,
+            identified=exchange.proven,
+            stream=self.watcher.up,
+            clock=exchange.in_time,
+            modes=held.one_way and look is not None and look.isolated,
+            answered=look is not None,
+            unsure=frozenset(self.link.unsure),
+        )
+
+    async def _contract(self, symbol: str) -> live.Contract | None:
+        """Kept for a while. Old limits still serve protection, but nothing new is traded by them."""
+        now, kept = self.exchange.now(), self.contracts.get(symbol)
+        inside = (now - feeds.ORIGIN) % live.HOUR < live.WINDOW
+        if kept is not None and now - kept[0] < (FRESH if inside else STALE):
+            return kept[1]
+        most = self.limits.exposure * max(self.config.capital, self.desk.books.wallet())
+        try:
+            found = await self.exchange.contract(symbol, most)
+        except bybit.Unclear:
+            return replace(kept[1], trading=False) if kept else None
+        self.contracts[symbol] = now, found
+        return found
+
+    # sending
+
+    def _save(self) -> bool:
+        try:
+            self.store.save(self.desk.state, self.link)
+        except sqlite3.Error as problem:
+            text = f"the file cannot be written: {problem}"
+            self.tell(desk_warning(self.desk, "file", text, self.exchange.now()))
+            return False
+        return True
+
+    async def _refusal(self, order: live.Send, at: int) -> str:
+        """The last questions, right before an order leaves. Empty when it may go."""
+        exchange, desk = self.exchange, self.desk
+        strategic = self._strategic(order.id)
+        who = await exchange.identify()
+        if who == bybit.FOREIGN:
+            return "the key belongs to another account"
+        if who == bybit.SILENT and (strategic or not exchange.proven):
+            return "the account could not be proven again"
+        if not strategic:
+            return ""  # reduce-only, and the account of this key is proven
+        try:
+            held, leverage = await exchange.holding(order.symbol)
+        except bybit.Unclear:
+            return "the position could not be read again"
+        if held != desk.books.position(order.symbol):
+            return "the position has changed"
+        now = exchange.now()
+        if now - at > self.limits.quote_age:
+            return "the decision is too old"
+        if desk.state.orders[order.id].kind != pieces.SAFE:
+            if leverage != self.limits.leverage:
+                return "the leverage setting differs"
+            if not (exchange.in_time and self.watcher.up):
+                return "the clock or the stream has failed"
+            if not 0 <= now - live.hour_ms(desk.hour) < live.WINDOW:
+                return "the window is over"
+        return ""
+
+    async def _send(self, order: live.Send, quote: live.Quote | None, at: int) -> None:
+        """Save first, send once. What did not leave was not filled; what is unclear stays so."""
+        desk, kind = self.desk, self.desk.state.orders[order.id].kind
+        why = await self._refusal(order, at)
+        if not why:
+            self.link.sent[order.id] = self.exchange.now()
+            if order.stop is not None:
+                self._ask_for(order.symbol, order.stop)
+            saved = self._save()
+            if saved:
+                try:
+                    self.store.note(order, kind, self.exchange.now(), quote)
+                except sqlite3.Error:
+                    saved = False
+            if not saved and self._strategic(order.id):
+                why = "the file cannot be written"  # only protection may go without it (D45)
+        if why:
+            self.link.sent.pop(order.id, None)
+            desk.finish(order.id, ZERO)
+            self.alert(f"{order.id} was not sent: {why}", not self._strategic(order.id))
+            return
+        told = await self.exchange.send(order)
+        if told == bybit.REFUSED:
+            self.link.sent.pop(order.id, None)
+            desk.finish(order.id, ZERO)
+            self.alert(f"{order.id} was refused by the exchange")
+        elif told == bybit.UNKNOWN:
+            desk.lose(order.id)
+            self.alert(f"{order.id} had no clear answer; it is looked up and not sent again")
+        self._save()
+        try:
+            self.store.answer(order.id, told)
+        except sqlite3.Error:
+            pass  # the desk's own state has it
+
+    def _ask_for(self, symbol: str, price: Decimal) -> None:
+        asked = self.link.asked.setdefault(symbol, [])
+        asked.append(str(price.normalize()))
+        del asked[:-20]
+
+    async def _set_stop(self, change: live.SetStop) -> None:
+        exchange, link = self.exchange, self.link
+        who = await exchange.identify()
+        if who == bybit.FOREIGN or not exchange.proven:
+            return
+        link.unsure[change.symbol] = exchange.now()
+        self._ask_for(change.symbol, change.price)
+        self._save()
+        told = await exchange.set_stop(change)
+        if told != bybit.UNKNOWN:
+            del link.unsure[change.symbol]
+        if told != bybit.SENT:
+            self.alert(f"the stop of {change.symbol} at {change.price:f} is {told}")
+        self._save()
+
+    # what the user asked for meanwhile
+
+    async def _wishes(self) -> None:
+        for number, what in self.store.wishes(self.link.wish):
+            word, _, name = what.partition(" ")
+            answer = "done"
+            if word in ("pause", "unpause"):
+                self.desk.state.paused = word == "pause"
+            elif word == "absent":
+                answer = await self._absent(name)
+            else:
+                answer = "not understood"
+            self.link.wish = number
+            self._save()
+            self.store.grant(number, answer)
+            self.alert(f"{what}: {answer}", False)
+
+    async def _absent(self, name: str) -> str:
+        """D54: only the user, who has looked it up, can say that an order never existed."""
+        order = self.desk.state.orders.get(name)
+        if order is None or not order.lost:
+            return "this order is not unexplained"
+        if not self.exchange.proven:
+            return "the account is not proven"
+        try:
+            shown, _ = await self.exchange.ended(order)
+        except bybit.Unclear:
+            return "the exchange did not answer; ask again"
+        if shown:
+            return "the exchange does show this order"
+        self.desk.finish(name, ZERO)
+        self.link.sent.pop(name, None)
+        return "done"
+
+
+def kept_id(actions: list[live.Action], order: live.Order) -> bool:
+    return any(isinstance(a, live.Send) and a.id == order.id for a in actions)
+
+
+def desk_warning(desk: live.Desk, key: str, text: str, now: int) -> list[live.Alert]:
+    """The same warning at most once a minute, also after a restart."""
+    last = desk.state.warned.get(key)
+    if last is not None and now - last < live.REPEAT:
+        return []
+    desk.state.warned[key] = now
+    return [live.Alert(text, True)]
+
+
+# --- the program ----------------------------------------------------------------------------
+
+
+class Clock:
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+
+async def begin(config: Config, store: Store, exchange: bybit.Exchange) -> live.State:
+    """Take over an empty account (L3). Its first decision is the next Monday 00:00 (K7)."""
+    if store.load() is not None:
+        raise SystemExit("this account was already taken over")
+    await exchange.check_clock()
+    if await exchange.identify() != bybit.PROVEN:
+        raise SystemExit("the key does not belong to this account, or it may do more than trade")
+    now = exchange.now()
+    paper = targets.read_record(config.inputs, feeds.hour_of(now))
+    if paper.mode != "registered" or not paper.campaign:
+        raise SystemExit("this is not the registered record")
+    look = await exchange.look(now)
+    if look.holdings.positions or await exchange.count_orders():
+        raise SystemExit("the account still has positions or orders")
+    if not (look.holdings.one_way and look.isolated):
+        raise SystemExit("the account has to be one-way with isolated margin")
+    first = max((feeds.hour_of(now) // targets.WEEK + 1) * targets.WEEK, paper.start)
+    wallet = look.holdings.wallet
+    state = live.State.begin(
+        config.capital, config.rounding, paper.campaign, paper.start, first, wallet
+    )
+    store.save(state, Link(look.at, look.at, feeds.hour_of(look.at)))
+    return state
+
+
+def activate(config: Config, store: Store, confirm: str) -> str:
+    """The user's own command. A start of the program never does this."""
+    kept = store.load()
+    if kept is None:
+        raise SystemExit("this account was not taken over yet; use begin")
+    mark = config.fingerprint()
+    if confirm != mark[:12]:
+        shown = json.dumps(asdict(config), indent=1, default=str)
+        raise SystemExit(f"{shown}\nto allow new risk with these values: --confirm {mark[:12]}")
+    state, link = kept
+    state.activation = mark
+    store.save(state, link)
+    return mark
+
+
+async def pass_on(
+    store: Store,
+    bot: Bot,
+    chat: int,
+    now: Callable[[], int],
+    sleep: Callable[[float], Awaitable[None]],
+) -> None:
+    """Alerts go out in order. A failure is tried again and never touches the desk."""
+    while True:
+        row = store.untold()
+        if row is None:
+            await sleep(2)
+            continue
+        number, urgent, text = row
+        body = f"[D121 데모] {'긴급: ' if urgent else ''}{text}"
+        try:
+            await bot.call("sendMessage", {"chat_id": chat, "text": body[:4000]})
+        except BotError as problem:
+            await sleep(max(problem.retry_after, 10))
+            continue
+        store.told(number, now())
+
+
+async def watch(runner: Runner) -> None:
+    """Look again at once when the stream says so, soon while something is open, else calmly."""
+    wake = runner.watcher.wake
+    while True:
+        wake.clear()
+        try:
+            soon = await runner.tick()
+        except Exception as problem:  # protection must not end with one bad answer
+            runner.alert(f"a look failed: {type(problem).__name__}")
+            soon = True
+        try:
+            await asyncio.wait_for(wake.wait(), QUICK if soon else CALM)
+        except TimeoutError:
+            pass
+
+
+def connect(config: Config, session: aiohttp.ClientSession) -> bybit.Exchange:
+    """The only place that reads the key, and only the demo entry of this desk."""
+    store = KeyStore(windows_backend())
+    credential = store.api(bybit.KEY, datetime.now(UTC))
+    transport = AiohttpTransport(session)
+    client = RestClient(bybit.settings(), credential, Clock(), transport, asyncio.sleep)
+    return bybit.Exchange(client, config.account, bybit.registered(record.CONTRACTS))
+
+
+async def serve(config: Config, store: Store) -> None:
+    async with aiohttp.ClientSession() as session:
+        exchange = connect(config, session)
+        await exchange.check_clock()
+        watcher = Watcher(exchange.rest)
+        kept = store.load()
+        first = kept[0].first if kept else 0
+
+        def signal(now: int) -> Signal:
+            return targets.signal(config.status, config.inputs, first, now)
+
+        runner = Runner(config, store, exchange, watcher, signal)
+        streams = StreamRunner(
+            bybit.settings(), Clock(), AiohttpSockets(session), asyncio.sleep, lambda _: None
+        )
+        async with asyncio.TaskGroup() as group:
+            group.create_task(streams.private(cast(BybitGateway, watcher), watcher.synchronize))
+            if config.telegram_chat is not None:
+                bot = BotClient(session, KeyStore(windows_backend()).get(TOKEN), 10)
+                chat = config.telegram_chat
+                group.create_task(pass_on(store, bot, chat, exchange.now, asyncio.sleep))
+            group.create_task(watch(runner))
+
+
+def main(words: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    p.add_argument("command", choices=["begin", "activate", "run", "pause", "unpause", "absent"])
+    p.add_argument("order", nargs="?", default="", help="for absent: the order's number")
+    p.add_argument("--config", type=Path, required=True)
+    p.add_argument("--confirm", default="", help="for activate and absent")
+    a = p.parse_args(words)
+    config = read_config(a.config)
+    config.data.mkdir(parents=True, exist_ok=True)
+    path = config.data / "d121-live-demo.sqlite"
+    if a.command in ("pause", "unpause", "absent"):
+        if a.command == "absent" and (not a.order or a.confirm != a.order):
+            raise SystemExit("look the order up at the exchange, then repeat it: --confirm ORDER")
+        wish = f"{a.command} {a.order}".strip()
+        Store(path, config.account).wish(wish, int(datetime.now(UTC).timestamp() * 1000))
+        print("left for the running program")
+        return
+    with alone(config.data):
+        store = Store(path, config.account)
+        if a.command == "activate":
+            print("new risk is allowed for", activate(config, store, a.confirm)[:12])
+        elif a.command == "begin":
+            print("first decision", feeds.stamp(asyncio.run(take_over(config, store)).first))
+        else:
+            asyncio.run(serve(config, store))
+
+
+async def take_over(config: Config, store: Store) -> live.State:
+    async with aiohttp.ClientSession() as session:
+        return await begin(config, store, connect(config, session))
+
+
+if __name__ == "__main__":
+    main()
