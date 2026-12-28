@@ -185,7 +185,11 @@ class Exchange:
 
 @pytest.fixture
 def world(monkeypatch):
-    # a short history, and a rule that trades often enough to be tested
+    return shortened(monkeypatch)
+
+
+def shortened(monkeypatch):
+    """A short history, and a rule that trades often enough to be tested."""
     monkeypatch.setattr(rec, "ORIGIN", np.datetime64("2021-08-02"))
     monkeypatch.setattr(record, "SHIFT", 91 * 24)
     monkeypatch.setattr(rec, "PLANS", {"often": ((0.72, 0.72, 0.72), rec.NO_LIMIT)})
@@ -239,6 +243,35 @@ class Setup:
         ).fetchall()
 
 
+def checked(world):
+    """22a's own calculation, from complete arrays instead of the feed."""
+    past = replay.History(COINS, LENGTH, {GONE: ENDED}, {GONE: (0, ENDED)})
+    past.close, past.turnover = world.close.copy(), world.turnover.copy()
+    past.close[ENDED:, 4] = past.turnover[ENDED:, 4] = np.nan
+    for j, s in enumerate(COINS):
+        past.bars[s] = np.column_stack(
+            [x[:, j] for x in (world.open, world.high, world.low, world.close)]
+        )
+        past.rates[s] = {h: float(world.rate[h, j]) for h in range(LENGTH) if world.settles(s, h)}
+    past.bars[GONE][ENDED:] = np.nan
+    weeks = [replay.decide(past, START), replay.decide(past, START + 168)]
+    full = world.history()
+    market = {
+        k: np.r_[full[k], x[KNOWN : LENGTH // 24 * 24, :4]]
+        for k, x in zip("ohlc", (world.open, world.high, world.low, world.close), strict=True)
+    }
+    f = np.zeros((LENGTH // 24 * 24 - KNOWN, 4))
+    for h in range(KNOWN + 8, len(f) + KNOWN, 8):
+        f[h - 1 - KNOWN] = world.rate[h, :4]
+    market |= {"f": np.r_[full["f"], f], "live": full["live"]}
+    base = replay.confidence_base(market, feeds.stamp(START)[:10])
+
+    def confidence(hour, factor):
+        return replay.delayed(base, record.SHIFT, hour, factor)
+
+    return past, weeks, f, base, confidence
+
+
 # --- the whole record -----------------------------------------------------------------------
 
 STOP = START + 168 + 30
@@ -265,37 +298,13 @@ def test_hourly_restarted_and_late_runs_equal_the_checked_replay(world):
         assert steady.rows(name) == late.rows(name)
         assert getattr(steady, name).load() == getattr(late, name).load()
 
-    # 22a's own calculation, from complete arrays instead of the feed
-    past = replay.History(COINS, LENGTH, {GONE: ENDED}, {GONE: (0, ENDED)})
-    past.close, past.turnover = world.close.copy(), world.turnover.copy()
-    past.close[ENDED:, 4] = past.turnover[ENDED:, 4] = np.nan
-    for j, s in enumerate(COINS):
-        past.bars[s] = np.column_stack(
-            [x[:, j] for x in (world.open, world.high, world.low, world.close)]
-        )
-        past.rates[s] = {h: float(world.rate[h, j]) for h in range(LENGTH) if world.settles(s, h)}
-    past.bars[GONE][ENDED:] = np.nan
-    weeks = [replay.decide(past, START), replay.decide(past, START + 168)]
+    past, weeks, f, base, confidence = checked(world)
     stored = [
         json.loads(b) for (b,) in steady.store.db.execute("select body from weeks order by hour")
     ]
     for week, kept in zip(weeks, stored, strict=True):
         assert week == {k: kept[k] for k in week}
     assert GONE in weeks[0]["weights"] and GONE in stored[1]["excluded"]
-    full = world.history()
-    market = {
-        k: np.r_[full[k], x[KNOWN : LENGTH // 24 * 24, :4]]
-        for k, x in zip("ohlc", (world.open, world.high, world.low, world.close), strict=True)
-    }
-    f = np.zeros((LENGTH // 24 * 24 - KNOWN, 4))
-    for h in range(KNOWN + 8, len(f) + KNOWN, 8):
-        f[h - 1 - KNOWN] = world.rate[h, :4]
-    market |= {"f": np.r_[full["f"], f], "live": full["live"]}
-    base = replay.confidence_base(market, feeds.stamp(START)[:10])
-
-    def confidence(hour, factor):
-        return replay.delayed(base, record.SHIFT, hour, factor)
-
     assert np.abs(base[START + record.SHIFT :]).sum() > 5
     for j, coin in enumerate(rec.COINS):
         kept = steady.runner.confidence._funding(coin, STOP)
