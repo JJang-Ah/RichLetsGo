@@ -208,6 +208,67 @@ def test_one_side_behind_keeps_the_last_common_hour(folder):
     assert view.read(NOW)["pairs"]["base"].until == SETTLED
 
 
+def swapped(kind, **change):
+    """Another record with the same start, in the same folder."""
+    return (waiting(NOW) if kind == "waiting" else running(kind)) | change
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({"mode": "trial", "campaign": ""}, swapped("waiting", campaign="other")),
+        ({}, swapped("waiting", campaign="other")),
+        ({}, swapped("waiting")),
+        ({"mode": "trial", "campaign": ""}, swapped("waiting", mode="trial", campaign="")),
+        ({}, swapped(FIRST + 5 * HOUR, campaign="other")),
+        ({}, swapped(SETTLED, campaign="other")),
+        ({}, swapped(FIRST + 5 * HOUR)),
+    ],
+)
+def test_values_of_another_record_are_not_kept(folder, before, after):
+    view = compare.Comparison(folder, folder)
+    put(folder, running(SETTLED) | before, curve(SPAN), d120(NOW))
+    first = view.read(NOW)
+    assert first["pairs"]["base"].ledger == Decimal("0.02")
+    after = copy.deepcopy(after)
+    for name in ("base", "small"):
+        if after[name].get("settled") == text(FIRST + 5 * HOUR):  # its first week
+            after[name]["weekly"] = after[name]["weekly"][:1]
+    put(folder, after)
+    (folder / "d120-curve.json").unlink()
+    found = view.read(NOW)
+    assert found["record"] and found["pairs"] == {} and found["mark"] != first["mark"]
+    put(folder, running(SETTLED) | before)  # and they do not come back either
+    assert view.read(NOW)["pairs"] == {}
+
+
+def test_each_trial_file_stands_alone(folder):
+    view = compare.Comparison(folder, folder)
+    trial = {"mode": "trial", "campaign": ""}
+    put(folder, running(SETTLED - HOUR) | trial, curve(SPAN - 1), d120(NOW))
+    assert view.read(NOW)["pairs"]["base"].until == SETTLED - HOUR
+    put(folder, running(SETTLED) | trial)  # may be a different trial: only what it names itself
+    assert view.read(NOW)["pairs"]["base"].until == FIRST + timedelta(weeks=1)
+
+
+def test_one_ledger_without_a_boundary_loses_only_its_own_values(folder):
+    view = compare.Comparison(folder, folder)
+    put(folder, running(SETTLED), curve(SPAN), d120(NOW))
+    assert set(view.read(NOW)["pairs"]) == {"base", "small"}
+    put(folder, running(SETTLED) | {"small": waiting(NOW)["small"]})
+    (folder / "d120-curve.json").unlink()
+    assert set(view.read(NOW)["pairs"]) == {"base"}
+
+
+def test_the_campaign_alone_loads_the_page_again(folder):
+    view = compare.Comparison(folder, folder)
+    marks = set()
+    for campaign in ("one", "two"):
+        put(folder, waiting(NOW) | {"campaign": campaign})
+        marks.add(view.read(NOW)["mark"])
+    assert len(marks) == 2
+
+
 def test_a_held_small_ledger_does_not_hold_the_base(folder):
     data = running(SETTLED)
     stuck = ledger(SETTLED - 30 * HOUR, 250.0, [250.0, 251.0], 251.5)
@@ -253,6 +314,16 @@ def broken():
 
     return [
         change("mode", value="other"),
+        change("campaign", value=""),
+        change("campaign", value=None),
+        change("week", value={}),
+        change("week", value={"hour": 45528}),
+        change("week", value={"hour": 45528, "shortage": ""}),
+        change("week", "factor", value=None),
+        change("week", "btc", value=None),
+        change("week", value=good["week"] | {"top": [], "weights": {}}),
+        change("week", "top", value=["C1USDT"] * 10),
+        change("week", "weights", value={"OTHERUSDT": 0.2}),
         change("at", value=(NOW + timedelta(minutes=1)).isoformat()),
         change("start", value="2027-01-05T00:00Z"),
         change("verdict", value="2027-08-05T01:00Z"),
@@ -270,8 +341,44 @@ def broken():
 
 @pytest.mark.parametrize("data", broken())
 def test_a_file_that_contradicts_itself_is_not_shown(folder, data):
-    put(folder, data)
+    put(folder, data, curve(SPAN), d120(NOW))
     assert compare.Comparison(folder, folder).read(NOW)["record"] is None
+    c = client(folder)
+    page, status = c.get("/compare"), c.get("/api/compare")
+    assert page.status_code == status.status_code == 200
+    assert page.text.count("자료 없음") == 2 and "-0.01%" in page.text  # D120 stays
+    assert status.json()["fields"]["d120-total"] == "-0.01%"
+
+
+def spots(data, path=()):
+    """Every place in the file, however deep."""
+    for key in data if isinstance(data, dict) else range(len(data)):
+        yield (*path, key)
+        if isinstance(data[key], dict | list):
+            yield from spots(data[key], (*path, key))
+
+
+def test_no_damaged_file_takes_the_page_down(folder):
+    """One place at a time is removed or replaced. D120 is shown whatever becomes of D121."""
+    good = running(SETTLED)
+    put(folder, line=curve(SPAN), d120=d120(NOW))
+    c, tried = client(folder), 0
+    for path in spots(good):
+        for value in ("gone", None, {}, [], "", -1, 1e300, "9999-12-31T23:00Z"):
+            data = copy.deepcopy(good)
+            spot = data
+            for key in path[:-1]:
+                spot = spot[key]
+            if value == "gone":
+                del spot[path[-1]]
+            else:
+                spot[path[-1]] = value
+            put(folder, data)
+            page, status = c.get("/compare"), c.get("/api/compare")
+            assert page.status_code == status.status_code == 200, (path, value)
+            assert "-0.01%" in page.text, (path, value)
+            tried += 1
+    assert tried > 800
 
 
 @pytest.mark.parametrize(
@@ -304,3 +411,32 @@ def test_the_page_reloads_only_for_confirmed_changes(folder):
     data["base"]["status"] = "late"
     put(folder, data)
     assert c.get("/api/compare").json()["hour"] != second["hour"]
+
+
+def test_the_page_reloads_when_a_wait_becomes_a_hold_or_grows(folder):
+    c, data = client(folder), running(SETTLED)
+
+    def changed():
+        put(folder, data)
+        before, seen[0] = seen[0], c.get("/api/compare").json()["hour"]
+        return before != seen[0]
+
+    seen = [None]
+    assert changed() and not changed()
+    for place in ("collecting", "planning", "limits"):
+        for late in (True, False):  # the same reason: first a wait, then a hold
+            data[place] = {"reason": "no answer", "since": None, "late": late}
+            assert changed(), (place, late)
+    for late in (True, False):
+        data["small"] |= {"problem": {"reason": "no answer", "since": None, "late": late}}
+        assert changed(), late
+    for hours in (1, 2):  # the clock moves on while the ledger stands still
+        data["hour"] = text(SETTLED + hours * HOUR)
+        data["at"] = (SETTLED + hours * HOUR).isoformat()
+        for name in ("base", "small"):
+            data[name]["behind"] = hours
+        put(folder, data)
+        found = compare.Comparison(folder, folder).read(SETTLED + 3 * HOUR)
+        assert found["record"].base.behind == hours
+        assert found["mark"] != seen[0]
+        seen[0] = found["mark"]

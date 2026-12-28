@@ -160,8 +160,8 @@ def curve(frame: dict[str, Any]) -> dict[str, Any]:
     market, w = frame["closed"], next(iter(frame["weights"].values()))[:-1]
     o, h, low, c, f = (market[k] for k in "ohlcf")
     fee = np.abs(np.diff(w, axis=0, prepend=0 * w[:1])).sum(1) * rec.COST
-    # An hour opens at the last close, so closing prices are the next boundary.
-    gain = (w * (c / o - 1) - w * f).sum(1) - fee
+    ret = np.vstack((o[1:], c[-1:])) / o - 1  # to the next open; only the last hour has a close
+    gain = (w * ret - w * f).sum(1) - fee
     worst = np.where(w > 0, w * (low / o - 1), w * (h / o - 1)).sum(1) - fee
     gross = np.abs(w).sum(1)
     dead = np.flatnonzero((gross > 0) & (1 + worst <= 0.02 * gross))
