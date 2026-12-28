@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -101,6 +102,22 @@ def edit(folder, hour, stage, work):
         hour,
         stage,
     )
+
+
+def command(monkeypatch, folder, ms, *words):
+    """The command line at a moment, with the pretend record in the place of the real one."""
+    market = t.Exchange()
+    db = sqlite3.connect(folder / "inputs.sqlite")
+    with db:
+        db.execute("insert or ignore into campaign values(0, 'abc', 0, 0)")
+    db.close()
+    monkeypatch.setattr(v, "time", SimpleNamespace(time_ns=lambda: ms * 1_000_000))
+    monkeypatch.setattr(record, "check_code", lambda commit: None)
+    monkeypatch.setattr(feeds, "load_contracts", lambda path: t.contracts(market))
+    monkeypatch.setattr(t.rec, "load_history", lambda path: market.history())
+    monkeypatch.setattr(v, "reviewed", lambda: "tool")
+    monkeypatch.setattr(sys, "argv", ["d121_verdict", "--folder", str(folder), *words])
+    v.main()
 
 
 # --- the numbers ----------------------------------------------------------------------------
@@ -211,11 +228,65 @@ def test_no_verdict_before_the_last_hour_has_closed(tmp_path):
         v.verdict(case(tmp_path, LAST - 1))
     shutil.rmtree(tmp_path)
     recorded(tmp_path, [LAST])  # settled at an open that is not kept yet
-    with pytest.raises(v.NotYet, match="no bar"):
+    with pytest.raises(v.NotYet, match="open until"):
         v.verdict(case(tmp_path, LAST))
+    with pytest.raises(v.NotYet, match="no bar"):  # the hour is over, its price was not fetched
+        v.verdict(case(tmp_path, LAST + 1))
     shutil.rmtree(tmp_path)
     recorded(tmp_path, [LAST + 1])
     assert v.verdict(case(tmp_path, LAST + 1))["verdict"] in ("PASS", "FAIL")
+
+
+@pytest.mark.parametrize(
+    ("cash_from", "least", "expected"),
+    [(t.START + 168, 1, ("PASS", "FAIL")), (t.START, 2, ("UNDECIDED",))],
+)
+def test_a_record_in_cash_waits_for_the_last_hour_too(
+    tmp_path, monkeypatch, cash_from, least, expected
+):
+    """Nothing is left to close, so no missing price would hold the verdict back."""
+    decide, exposures = record.decide, t.rec.exposures
+
+    def no_picks(feed, monday, btc):
+        return decide(feed, monday, btc) | ({"weights": {}} if monday >= cash_from else {})
+
+    def no_signals(*words):
+        out = exposures(*words)
+        out[cash_from + record.SHIFT :] = 0
+        return out
+
+    monkeypatch.setattr(record, "decide", no_picks)
+    monkeypatch.setattr(t.rec, "exposures", no_signals)
+    monkeypatch.setattr(v, "NEEDED", {"R": least, "D": least})
+    recorded(tmp_path, [t.START + 60, LAST])
+    db = sqlite3.connect(tmp_path / "inputs.sqlite")
+    assert db.execute("select max(hour) from bars").fetchone()[0] == LAST - 1
+    db.close()
+    ready = feeds.ORIGIN + (LAST + 1) * feeds.HOUR_MS
+    for early in (LAST * feeds.HOUR_MS + feeds.ORIGIN + 5 * 60_000, ready - 1):
+        with pytest.raises(SystemExit, match=f"open until {feeds.stamp(LAST + 1)}"):
+            command(monkeypatch, tmp_path, early, "--judge")
+        assert not (tmp_path / "verdict.json").exists()
+    command(monkeypatch, tmp_path, ready, "--judge")
+    kept = json.loads((tmp_path / "verdict.json").read_text("utf-8"))["result"]
+    assert kept["verdict"] in expected
+
+
+def test_lost_money_is_named_and_left_to_people(tmp_path, monkeypatch):
+    check = rules.Ledger.check
+
+    def ruined(ledger):
+        if ledger.hour >= t.START + 90:
+            raise rules.Hold("a ledger has no money left")
+        return check(ledger)
+
+    monkeypatch.setattr(rules.Ledger, "check", ruined)
+    recorded(tmp_path, [t.START + 60, LAST + 3])
+    at = feeds.ORIGIN + (LAST + 3) * feeds.HOUR_MS
+    with pytest.raises(SystemExit, match="Run without --judge"):
+        command(monkeypatch, tmp_path, at, "--judge")
+    assert not (tmp_path / "verdict.json").exists()
+    assert v.progress(case(tmp_path))["problem"] == "a ledger has no money left"
 
 
 def test_before_the_start_there_is_only_a_plan(tmp_path):
@@ -446,23 +517,33 @@ def test_only_the_merged_tool_may_judge(monkeypatch):
 
 
 def test_the_command_judges_only_when_asked(folder, monkeypatch, capsys):
-    market = t.Exchange()
-    change(folder, "inputs", "insert into campaign values(0, 'abc', 0, 0)")
-    checked = []
-    monkeypatch.setattr(record, "check_code", checked.append)
-    monkeypatch.setattr(feeds, "load_contracts", lambda path: t.contracts(market))
-    monkeypatch.setattr(t.rec, "load_history", lambda path: market.history())
-    monkeypatch.setattr(v, "reviewed", lambda: "tool")
-    monkeypatch.setattr(sys, "argv", ["d121_verdict", "--folder", str(folder)])
-    v.main()
+    at = feeds.ORIGIN + (LAST + 3) * feeds.HOUR_MS
+    command(monkeypatch, folder, at)
     shown = capsys.readouterr().out
     assert "recomputed: equal" in shown and "PASS" not in shown and "FAIL" not in shown
     assert not (folder / "verdict.json").exists()
-    monkeypatch.setattr(sys, "argv", [*sys.argv, "--judge"])
-    v.main()
+    command(monkeypatch, folder, at, "--judge")
     kept = json.loads((folder / "verdict.json").read_text("utf-8"))
     assert kept["result"]["verdict"] in ("PASS", "FAIL")
     assert (kept["about"]["tool"], kept["about"]["versions"]) == ("tool", ["abc"])
-    v.main()
-    assert "the same as the verdict already written" in capsys.readouterr().out
-    assert checked == ["abc"] * 3
+    checked = []
+    real = v.verdict
+    monkeypatch.setattr(v, "verdict", lambda c: checked.append(c) or real(c))
+    command(monkeypatch, folder, at, "--judge")
+    assert "the same as the verdict already written" in capsys.readouterr().out and checked
+
+
+def test_the_code_has_to_be_the_registered_one(folder, monkeypatch):
+    change(folder, "inputs", "insert into campaign values(0, 'old', 0, 0)")
+    change(folder, "inputs", "insert into campaign values(1, 'new', 0, 0)")
+    asked = []
+
+    def differs(commit):
+        asked.append(commit)
+        raise SystemExit("not the registered version")
+
+    monkeypatch.setattr(record, "check_code", differs)
+    monkeypatch.setattr(sys, "argv", ["d121_verdict", "--folder", str(folder)])
+    with pytest.raises(SystemExit, match="not the registered"):
+        v.main()
+    assert asked == ["new"]

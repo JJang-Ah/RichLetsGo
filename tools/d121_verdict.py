@@ -102,7 +102,8 @@ class Case:
         self.identity, self.store = identity, store
         self.first = identity.start + 1
         self.last = self.first + HOURS
-        self.now = min(feeds.hour_of(clock()), self.last)
+        self.hour = feeds.hour_of(clock())  # the real one
+        self.now = min(self.hour, self.last)  # the calculation goes no further than the end
         self.rows = self.read(base)
         self.settled = max((h for h, stage in self.rows if stage == "settled"), default=None)
         self.ended = next((h for h, stage in self.rows if stage == "ended"), None)
@@ -215,7 +216,10 @@ def verdict(case: Case) -> dict[str, Any]:
     """PASS, FAIL or UNDECIDED with its grounds, the same every time it is computed."""
     if case.ended is None and case.settled != case.last:
         at = feeds.stamp(case.settled) if case.settled else "not started"
-        raise NotYet(f"settled: {at}, needed: {feeds.stamp(case.last)}")
+        needed = feeds.stamp(case.last)
+        raise NotYet(f"settled: {at}, needed: {needed}. Run without --judge to see what is wrong")
+    if case.ended is None and case.hour <= case.last:  # also when nothing is held to be closed
+        raise NotYet(f"the last hour is open until {feeds.stamp(case.last + 1)}")
     case.recompute()
     if case.again != case.rows:
         raise NotYet(f"the record cannot be computed to its end: {case.stopped}")
