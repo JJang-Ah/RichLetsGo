@@ -796,6 +796,64 @@ def test_a_newer_price_on_the_right_side_settles_the_doubt():
     assert not w.state.watch
 
 
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("behind", [0, 1, 1000])
+def test_a_price_that_is_not_later_does_not_settle_the_doubt(behind, restart):
+    """Prices may arrive out of order: one from before the doubt says nothing about it."""
+    w = World().hold(r=1)
+    w.goal()
+    w.price[X] = D("79.9")
+    start = w.now
+    w.look()
+    w.now = start + 1000
+    if restart:
+        w.restart()
+    out = w.look(quotes={X: live.Quote(D(81), D(81), start - behind)})
+    assert not sends(out) and not changes(out) and w.state.watch[X].since == start
+    if restart:
+        w.restart()
+    w.now = start + 29_999
+    assert not sends(w.look())
+    w.now = start + 30_000
+    assert urgent(w.look()) == [-1]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_only_a_price_later_than_the_last_one_beyond_the_stop_settles_the_doubt(restart):
+    w = World().hold(r=1)
+    w.goal()
+    start = w.now
+
+    def see(price, at, now):
+        w.now = start + now
+        if restart:
+            w.restart()
+        return w.look(quotes={X: live.Quote(D(price), D(price), start + at)})
+
+    see("79.9", 0, 0)
+    see("79.8", 2000, 2000)  # still beyond: the newest time moves on, the clock does not
+    see("79.9", 1000, 2500)  # a late older one does not take it back
+    for at in (1500, 1999, 2000):
+        assert not sends(see(81, at, 3000))
+        assert w.state.watch[X].since == start and w.state.watch[X].beyond == start + 2000
+    see(81, 2001, 3000)
+    assert not w.state.watch
+    w.now = start + 30_000
+    assert not sends(w.look(quotes={X: live.Quote(D(81), D(81), w.now)})) and w.held() == (1, 0)
+
+
+def test_the_reduction_comes_when_only_earlier_prices_arrive():
+    w = World().hold(r=1)
+    w.goal()
+    w.price[X] = D("79.9")
+    start = w.now
+    w.look()
+    w.now = start + 29_000
+    w.look()
+    w.now = start + 30_000
+    assert urgent(w.look(quotes={X: live.Quote(D(81), D(81), start + 28_999)})) == [-1]
+
+
 @pytest.mark.parametrize("price, wait", [(70, 0), (100, 30_000)])
 def test_a_reduction_and_a_stop_change_never_leave_together(price, wait):
     w = unprotected()

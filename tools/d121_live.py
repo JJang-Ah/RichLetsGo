@@ -198,7 +198,7 @@ class Watch:
     asked: int = 0
     warned: bool = False
     urgent: bool = False
-    beyond: bool = False  # the price stood beyond an open stop; only a newer price clears it
+    beyond: int = -1  # time of the newest price beyond an open stop; only a later one clears it
     again: bool = False  # a reduction went out: look at what is left as soon as it has ended
 
 
@@ -603,8 +603,9 @@ class Desk:
         for stop in whole:
             self.know_stop(stop.id, symbol)
         quote, watch = self._quote(symbol), state.watch.get(symbol)
-        if quote is None:
-            doubted = watch is not None and watch.beyond  # a missing price settles nothing
+        beyond = watch.beyond if watch is not None else -1
+        if quote is None or quote.at <= beyond:
+            doubted = beyond >= 0  # neither a missing nor an earlier price settles anything
         else:
             doubted = any(pieces.passed(net, p, quote.last) for p in found)
         if found and doubted:
@@ -626,7 +627,9 @@ class Desk:
                 state.watch.pop(symbol, None)
                 continue
             watch = state.watch.setdefault(symbol, Watch(self.now))
-            watch.beyond = watch.beyond or why == BEYOND
+            quote = self._quote(symbol)
+            if why == BEYOND and quote is not None:
+                watch.beyond = max(watch.beyond, quote.at)  # `since` stays where it is
             elapsed, unsure = self.now - watch.since, symbol in self.facts.unsure
             if not watch.warned:
                 watch.warned = True
