@@ -3,18 +3,19 @@
 The rules are in docs/tasks/M2-22b-forward-record.md. Needs numpy, which is not a dependency of
 the trader.
 
-python tools/d121_record.py register      # once after the merge, fixes the start
+python tools/d121_record.py register      # once after the merge, fixes the start, empty folder
 python tools/d121_record.py run --watch   # catch up, then stay current
 """
 
 import argparse
+import dataclasses
 import json
 import os
-import sqlite3
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import partial
@@ -38,6 +39,7 @@ FROZEN = [
     "docs/reports/D121-record/contracts.csv",
 ]
 WEEK = 168
+JUDGED = 26  # weeks from the first fill to the verdict
 SMALL_CAPITAL = Decimal(250)
 SHIFT = (feeds.ORIGIN - int(rec.ORIGIN.astype("datetime64[ms]").astype("int64"))) // feeds.HOUR_MS
 
@@ -181,15 +183,16 @@ class Confidence:
 # --- ledgers --------------------------------------------------------------------------------
 
 
-class Book:
+class Book(feeds.File):
     """One ledger in its own file. State and hourly row change together or not at all."""
 
-    def __init__(self, path: Path | str) -> None:
-        self.db = sqlite3.connect(path)
-        self.db.executescript(
+    def __init__(self, path: Path | str, role: str) -> None:
+        super().__init__(
+            path,
+            role,
             "create table if not exists state(id int primary key, body text);"
             "create table if not exists hours(hour int, stage text, body text,"
-            " primary key(hour, stage)) without rowid;"
+            " primary key(hour, stage)) without rowid;",
         )
 
     def load(self) -> dict[str, Any] | None:
@@ -197,6 +200,8 @@ class Book:
         return json.loads(row[0]) if row else None
 
     def save(self, state: Mapping[str, Any], row: Mapping[str, Any]) -> None:
+        if state["stage"] == "settled" and state["hour"] % WEEK == 1:
+            row = {**row, "account": state["account"]}  # a verdict closes a copy of this
         with self.db:
             self.db.execute(
                 "insert into hours values(?, ?, ?)",
@@ -273,9 +278,8 @@ class SmallLedger:
 
     def specs(self, hour: int) -> dict[str, small.Spec]:
         rows = self.feed.store.db.execute(
-            "select symbol, step, minimum, notional, largest from limits where week ="
-            " (select max(week) from limits where week < ?)",
-            (hour,),
+            "select symbol, step, minimum, notional, largest from limits where week = ?",
+            ((hour - 1) // WEEK * WEEK,),
         )
         return {r[0]: small.Spec(*(Decimal(x) for x in r[1:])) for r in rows}
 
@@ -321,6 +325,33 @@ class SmallLedger:
         }
 
 
+# --- which record the files belong to -------------------------------------------------------
+
+
+def connect(
+    store: feeds.Store, books: Sequence[Book], wanted: feeds.Identity | None = None
+) -> feeds.Identity:
+    """The one identity of all three files. `wanted` is written only into an empty folder."""
+    found = store.identity
+    if found is None:
+        if wanted is None:
+            raise SystemExit("not registered yet")
+        used = [f.role for f in (store, *books) if f.used()]
+        if used:
+            raise SystemExit(f"this folder already has other records: {', '.join(used)}")
+        store.bind(wanted)
+        found = wanted
+    if wanted and dataclasses.replace(wanted, key=found.key) != found:
+        raise SystemExit(f"this folder holds a {found.mode} from {feeds.stamp(found.start)}")
+    started = store.one("select 1 from weeks") or store.one("select 1 from base")
+    for book in books:
+        if book.identity is None and wanted and not started and not book.used():
+            book.bind(found)  # also finishes a registration that was interrupted
+        if book.identity != found:
+            raise SystemExit(f"the {book.role} ledger does not belong to this record")
+    return found
+
+
 # --- runner ---------------------------------------------------------------------------------
 
 
@@ -329,12 +360,14 @@ class Runner:
         self,
         feed: feeds.Feed,
         history: Mapping[str, Any],
-        start: int,
         base: Book,
         reference: Book,
     ) -> None:
-        self.feed, self.start = feed, start
-        self.confidence = Confidence(feed, history, start)
+        self.identity = connect(feed.store, (base, reference))
+        if self.identity.pool != feeds.pool_hash(feed.contracts.values()):
+            raise SystemExit("these are not the listings this record was started with")
+        self.feed, self.start = feed, self.identity.start
+        self.confidence = Confidence(feed, history, self.start)
         self.books: dict[str, tuple[Book, BaseLedger | SmallLedger]] = {
             "base": (base, BaseLedger(feed)),
             "small": (reference, SmallLedger(feed)),
@@ -402,6 +435,17 @@ class Runner:
             store.add("weeks", 1, [(monday, json.dumps(week))])
             self.collect()
 
+    def limits(self) -> None:
+        """Order limits of every decided week the small ledger still has to trade in."""
+        state = self.books["small"][0].load()
+        since = state["hour"] if state else self.start + 1
+        for monday, body in self.feed.store.db.execute(
+            "select hour, body from weeks where hour >= ? order by hour",
+            ((since - 1) // WEEK * WEEK,),
+        ).fetchall():
+            if "shortage" not in json.loads(body):
+                self.feed.collect_limits(monday)
+
     # advancing
 
     def targets(self, hour: int) -> tuple[dict[str, float] | None, dict[str, float]]:
@@ -452,8 +496,9 @@ class Runner:
         self.feed.begin()
         self.attempt("collect", self.collect)
         self.attempt("plan", self.plan)
-        for name in self.books:
-            self.attempt(name, partial(self.advance, name))
+        self.attempt("base", partial(self.advance, "base"))
+        self.attempt("limits", self.limits)  # only the small ledger needs them
+        self.attempt("small", partial(self.advance, "small"))
 
     def attempt(self, name: str, work: Callable[[], None]) -> None:
         try:
@@ -471,12 +516,16 @@ class Runner:
         now = self.feed.now()
         out: dict[str, Any] = {
             "at": datetime.fromtimestamp(self.feed.clock() / 1000, UTC).isoformat(),
+            "mode": self.identity.mode,
+            "campaign": self.identity.campaign,
             "start": feeds.stamp(self.start),
+            "verdict": feeds.stamp(self.start + 1 + JUDGED * WEEK),
             "hour": feeds.stamp(now),
             "week": self.week(now) if now > self.start else None,
             "score": getattr(self.confidence, "latest", None),
             "collecting": self.problem("collect"),
             "planning": self.problem("plan"),
+            "limits": self.problem("limits"),
         }
         for name in self.books:
             out[name] = self.show(name, now)
@@ -556,22 +605,25 @@ def check_code(commit: str) -> None:
 
 def merged(*words: str) -> list[str]:
     """Commits of origin/main itself, not of the branches merged into it, newest first."""
-    log = ("log", "--first-parent", "--diff-merges=first-parent", "--format=%H", *words)
-    return git(*log, "origin/main", "--", *FROZEN).split()
+    log = ("log", "-s", "--first-parent", "--diff-merges=first-parent", "--format=%H")
+    return git(*log, *words).split()
 
 
-def register(store: feeds.Store) -> int:
+def register(store: feeds.Store, books: Sequence[Book]) -> int:
     """The merge that brought this tool to main fixes the start; nobody chooses it.
 
-    Run again after a merged correction: the new version is noted and the start stays.
+    The first time needs an empty folder. Run again after a merged correction: the new version is
+    noted, and the first merge, the start and the listings stay.
     """
-    log = merged("--diff-filter=A")
+    log = merged("--diff-filter=A", "origin/main", "--", "tools/d121_record.py")
     if not log:
         raise SystemExit("this tool is not on origin/main yet")
-    current = merged("-1")[0]
+    current = merged("-1", "origin/main", "--", *FROZEN)[0]
     check_code(current)
-    row = store.one("select start from campaign order by id limit 1")
-    start = row[0] if row else monday_after(int(git("show", "-s", "--format=%ct", log[0])) * 1000)
+    first = log[-1]
+    start = monday_after(int(git("show", "-s", "--format=%ct", first)) * 1000)
+    pool = feeds.pool_hash(feeds.load_contracts(CONTRACTS))
+    connect(store, books, feeds.Identity("registered", first, start, pool, uuid.uuid4().hex))
     if not store.one("select 1 from campaign where commit_sha = ?", current):
         count = store.one("select count(*) from campaign")[0]
         store.add("campaign", 1, [(count, current, start, time.time_ns() // 1_000_000)])
@@ -586,48 +638,50 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("command", choices=["contracts", "register", "run"])
     p.add_argument("--history", type=Path, default=data / "d120-history.npz")
-    p.add_argument("--folder", type=Path, default=ROOT / "data/d121-record")
+    p.add_argument("--folder", type=Path, help="data/d121-record unless this is a trial")
     p.add_argument("--watch", action="store_true")
     p.add_argument("--trial", metavar="MONDAY", help="unregistered test run in its own folder")
     a = p.parse_args()
-    a.folder.mkdir(parents=True, exist_ok=True)
-    store = feeds.Store(a.folder / "inputs.sqlite")
     if a.command == "contracts":
         symbols = (REPORTS / "D121-exploration/symbols.txt").read_text("utf-8").split()
         CONTRACTS.parent.mkdir(exist_ok=True)
-        feeds.write_contracts(REPORTS / "D98-pool.json", symbols, CONTRACTS, store)
+        feeds.write_contracts(
+            REPORTS / "D98-pool.json", symbols, CONTRACTS, feeds.Store(":memory:")
+        )
         return
+    official = ROOT / "data/d121-record"
+    folder = a.folder or official
+    if a.trial and folder.resolve() == official.resolve():
+        raise SystemExit("a trial needs its own --folder")
+    folder.mkdir(parents=True, exist_ok=True)
+    store = feeds.Store(folder / "inputs.sqlite")
+    books = Book(folder / "base.sqlite", "base"), Book(folder / "small.sqlite", "small")
     if a.command == "register":
-        print("first decision", feeds.stamp(register(store)))
+        print("first decision", feeds.stamp(register(store, books)))
         return
+    contracts = feeds.load_contracts(CONTRACTS)
     if a.trial:
-        if store.one("select 1 from campaign"):
-            raise SystemExit("this folder holds the registered record")
         start = feeds.hour_of(int(np.datetime64(a.trial, "ms").astype("int64")))
         if start % WEEK:
             raise SystemExit("a trial starts on a Monday")
+        pool = feeds.pool_hash(contracts)
+        connect(store, books, feeds.Identity("trial", "", start, pool, uuid.uuid4().hex))
     else:
-        rows = store.db.execute("select commit_sha, start from campaign order by id").fetchall()
-        if not rows:
-            raise SystemExit("not registered yet")
-        check_code(rows[-1][0])
-        start = rows[0][1]
-    feed = feeds.Feed(store, feeds.load_contracts(CONTRACTS))
-    runner = Runner(
-        feed,
-        rec.load_history(a.history),
-        start,
-        Book(a.folder / "base.sqlite"),
-        Book(a.folder / "small.sqlite"),
-    )
+        if connect(store, books).mode != "registered":
+            raise SystemExit("this folder holds a trial")
+        version = store.one("select commit_sha from campaign order by id desc limit 1")
+        if not version:
+            raise SystemExit("the registration was interrupted; run register again")
+        check_code(version[0])
+    runner = Runner(feeds.Feed(store, contracts), rec.load_history(a.history), *books)
     while True:
         runner.tick()
-        view = runner.view() | {"trial": bool(a.trial)}
-        publish(a.folder / "d121-paper.json", view)
+        view = runner.view()
+        publish(folder / "d121-paper.json", view)
         for name in ("base", "small"):
             shown = view[name]
             print(view["at"][:19], name, shown["status"], shown.get("settled"), shown["problem"])
-        for part in ("collecting", "planning"):
+        for part in ("collecting", "planning", "limits"):
             if view[part]:
                 print(view["at"][:19], part, view[part], file=sys.stderr)
         sys.stdout.flush()

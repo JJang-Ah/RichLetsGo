@@ -15,8 +15,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import astuple, dataclass
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +139,17 @@ def load_contracts(path: Path) -> list[Contract]:
     return out
 
 
+def matches(contract: Contract, record: Mapping[str, Any]) -> bool:
+    """A listing is its number and its launch time together; either may be used again."""
+    return (int(record["symbolId"]), int(record["launchTime"])) == (contract.id, contract.launch_ms)
+
+
+def pool_hash(contracts: Iterable[Contract]) -> str:
+    """The registered listings. A corrected end or pace does not change it."""
+    lines = sorted(f"{c.symbol},{c.id},{c.launch_ms}" for c in contracts)
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
 # --- delisting notices ----------------------------------------------------------------------
 
 WHEN = re.compile(r"([A-Z][a-z]{2})[a-z]* (\d{1,2}), (\d{4}),? (\d{1,2})(?::(\d\d))? ?([AP]M) ?UTC")
@@ -175,12 +187,49 @@ def published(notice: Mapping[str, Any]) -> int:
 # --- store ----------------------------------------------------------------------------------
 
 
-class Store:
+@dataclass(frozen=True)
+class Identity:
+    """The record a file belongs to. Files of different records never run together."""
+
+    mode: str  # "registered" or "trial"
+    campaign: str  # the merge commit that brought the tool, empty in a trial
+    start: int
+    pool: str
+    key: str  # drawn once for every folder
+
+
+class File:
+    """A SQLite file that carries its identity and its role in the folder."""
+
+    def __init__(self, path: Path | str, role: str, schema: str) -> None:
+        self.db, self.role = sqlite3.connect(path), role
+        self.db.executescript(
+            schema + "create table if not exists identity(id int primary key, role text,"
+            " mode text, campaign text, start int, pool text, key text);"
+        )
+
+    @property
+    def identity(self) -> Identity | None:
+        row = self.db.execute("select * from identity").fetchone()
+        if row and row[1] != self.role:
+            raise SystemExit(f"a {row[1]} file stands in the place of the {self.role} file")
+        return Identity(*row[2:]) if row else None
+
+    def bind(self, identity: Identity) -> None:
+        with self.db:
+            row = (0, self.role, *astuple(identity))
+            self.db.execute("insert into identity values(?, ?, ?, ?, ?, ?, ?)", row)
+
+    def used(self) -> bool:
+        tables = self.db.execute("select name from sqlite_master where type = 'table'").fetchall()
+        return any(self.db.execute(f"select 1 from {t} limit 1").fetchone() for (t,) in tables)
+
+
+class Store(File):
     """Everything received, only ever added. A different value for a known key is a Hold."""
 
     def __init__(self, path: Path | str) -> None:
-        self.db = sqlite3.connect(path)
-        self.db.executescript(SCHEMA)
+        super().__init__(path, "inputs", SCHEMA)
         self._read: tuple[int, list[tuple[str, dict[str, Any]]]] = (-1, [])
 
     def add(self, table: str, keys: int, rows: Iterable[Sequence[Any]]) -> None:
@@ -250,6 +299,8 @@ class Feed:
         self.contracts = {c.symbol: c for c in contracts}
         self.hour = hour_of(clock())
         self.live: dict[tuple[str, int], Bar] = {}  # the bar that is still open, never stored
+        self.listed: tuple[int, dict[str, list[dict[str, Any]]]] = (-1, {})  # of one hour
+        self.proven: dict[str, tuple[int, int]] = {}  # hours whose settlement is not in doubt
         store.add(
             "schedule", 2, [(c.symbol, c.seen, c.next, c.every) for c in contracts if not c.end_ms]
         )
@@ -284,6 +335,45 @@ class Feed:
                 out[symbol] = f"listed {stamp(hour_of(contract.launch_ms))}"
         return out
 
+    # which listing trades under a symbol now
+
+    def read_listings(self) -> None:
+        """Everything that trades, once an hour: a bar is stored in a later hour than its own,
+        so a symbol that came back as another listing is seen before anything of it is kept."""
+        if self.listed[0] == self.hour:
+            return
+        found: dict[str, list[dict[str, Any]]] = {}
+        cursor = ""
+        while True:
+            answer = self.ask(f"market/instruments-info?category=linear&limit=1000&cursor={cursor}")
+            for record in answer["list"]:
+                found.setdefault(record["symbol"], []).append(record)
+            cursor = answer["nextPageCursor"]
+            if not cursor or not answer["list"]:
+                break
+        self.listed = self.hour, found
+
+    def records(self, symbol: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = self.ask(
+            f"market/instruments-info?category=linear&symbol={symbol}"
+        )["list"]
+        return found
+
+    def listing(self, symbol: str) -> dict[str, Any]:
+        """The exchange's record of the registered listing. Nothing else may be used for it."""
+        self.read_listings()
+        rows = self.listed[1].get(symbol)
+        if not rows:  # the list omits contracts that ended
+            rows = self.records(symbol)
+            if rows:
+                self.listed[1][symbol] = rows
+        for record in rows:
+            if matches(self.contracts[symbol], record):
+                return record
+        if rows:
+            raise rules.Hold(f"{symbol} is another listing now")
+        raise Later(f"the exchange has no record of {symbol}")
+
     # fetching
 
     def observe(self) -> None:
@@ -291,11 +381,16 @@ class Feed:
         hour = self.now()
         if self.store.one("select 1 from schedule where hour = ? limit 1", hour):
             return
-        rows = []
-        for t in self.ask("market/tickers?category=linear")["list"]:
+        rows, tickers = [], self.ask("market/tickers?category=linear")["list"]
+        self.listed = -1, {}  # read after the prices, so that no newer listing can hide in them
+        self.read_listings()
+        for t in tickers:
             contract = self.contracts.get(t["symbol"])
             following, every = int(t["nextFundingTime"] or 0), t["fundingIntervalHour"]
-            if contract and not contract.end_ms and following and every:
+            known = contract and any(
+                matches(contract, r) for r in self.listed[1].get(contract.symbol, [])
+            )
+            if contract and known and not contract.end_ms and following and every:
                 rows.append((t["symbol"], hour, hour_of(following), int(every)))
         if hour_of(self.clock()) == hour:  # otherwise the answer may belong to the next hour
             self.store.add("schedule", 2, rows)
@@ -317,6 +412,8 @@ class Feed:
         first = next((h for h in range(since, stop) if h not in known), stop)
         if first >= stop and (end is not None or until is not None):
             return
+        if end is None:
+            self.listing(symbol)
         found: dict[int, Bar] = {}
         for a in range(first, last_hour + 1, 1000):
             b = min(a + 1000, last_hour + 1)
@@ -352,16 +449,43 @@ class Feed:
                 final.append((symbol, hour, *bar))
         self.store.add("bars", 2, final)
 
+    def certain(self, symbol: str, hour: int) -> bool:
+        """Whether the settlement of an hour is stored or proven absent."""
+        try:
+            self.funding(symbol, hour)
+            return True
+        except Later:
+            contract = self.contracts[symbol]
+            # Nobody watched before the registration: ask again where its pace expects one.
+            return hour <= contract.seen and not (contract.every and hour % contract.every == 0)
+
+    def doubtful(self, symbol: str, since: int, stop: int) -> list[int]:
+        """Hours in [since, stop) to ask for again. Later rows do not hide an earlier hole."""
+        begin, clear = self.proven.get(symbol, (since, since))
+        if since < begin or since > clear:
+            begin = clear = since
+        out = [h for h in range(max(since, clear), stop) if not self.certain(symbol, h)]
+        self.proven[symbol] = begin, out[0] if out else max(clear, stop)
+        return out
+
     def settlements(self, symbol: str, since: int) -> None:
+        end = self.end(symbol)
+        stop = self.now() + 1 if end is None else min(self.now(), end) + 1
+        if end is None:
+            self.listing(symbol)
         last = self.store.one(
             "select max(hour) from funding where symbol = ? and hour >= ?", symbol, since
         )[0]
-        first, now, rows = since if last is None else last, self.now(), []
-        for a in range(first, now + 1, 100):  # never more than 200 settlements
-            start, stop = ORIGIN + a * HOUR_MS, ORIGIN + min(a + 100, now + 1) * HOUR_MS - 1
+        recent = range(since if last is None else last, stop)
+        asked, rows = since, []
+        for a in sorted({*self.doubtful(symbol, since, stop), *recent}):
+            if a < asked:
+                continue
+            asked = min(a + 100, stop)  # never more than 200 settlements
+            begin, final = ORIGIN + a * HOUR_MS, ORIGIN + asked * HOUR_MS - 1
             for item in self.ask(
                 f"market/funding/history?category=linear&symbol={symbol}"
-                f"&startTime={start}&endTime={stop}&limit=200"
+                f"&startTime={begin}&endTime={final}&limit=200"
             )["list"]:
                 at = int(item["fundingRateTimestamp"])
                 if at % HOUR_MS:
@@ -407,16 +531,8 @@ class Feed:
         if notice is None or notice[2] > self.clock() or end_hour(notice[2]) > last_hour:
             return None
         sha, item, moment = notice
-        record = next(
-            (
-                r
-                for r in self.ask(f"market/instruments-info?category=linear&symbol={symbol}")[
-                    "list"
-                ]
-                if int(r["symbolId"]) == self.contracts[symbol].id
-            ),
-            None,
-        )
+        contract = self.contracts[symbol]
+        record = next((r for r in self.records(symbol) if matches(contract, r)), None)
         if record is None or record["status"] != "Closed":
             raise Later(f"{symbol} should have ended {stamp(end_hour(moment))}, no closed record")
         if int(record["deliveryTime"]) != moment:
@@ -442,43 +558,43 @@ class Feed:
         return end
 
     def collect_week(self, monday: int) -> None:
-        """All bars and contract limits a Monday decision needs."""
-        ids = {}
-        cursor = ""
-        while True:
-            answer = self.ask(f"market/instruments-info?category=linear&limit=1000&cursor={cursor}")
-            ids.update({r["symbol"]: r for r in answer["list"]})
-            cursor = answer["nextPageCursor"]
-            if not cursor or not answer["list"]:
-                break
+        """All bars a Monday decision needs, once every listing is known to be the registered one."""
+        for symbol in self.contracts:
+            if self.end(symbol) is None:
+                self.listing(symbol)
         out = self.excluded(monday)
-        for symbol, contract in self.contracts.items():
-            if symbol not in ids and symbol not in out:  # the list above omits ended contracts
-                path = f"market/instruments-info?category=linear&symbol={symbol}"
-                ids.update({r["symbol"]: r for r in self.ask(path)["list"]})
-            row = ids.get(symbol)
-            if row and int(row["symbolId"]) != contract.id and self.end(symbol) is None:
-                raise rules.Hold(f"{symbol} is another listing now")
+        for symbol in self.contracts:
             if symbol not in out:
                 self.bars(symbol, monday - rules.WINDOW, monday)
-        if not self.store.one("select 1 from limits where week = ? limit 1", monday):
-            rows = []
-            for symbol, contract in self.contracts.items():
-                row = ids.get(symbol)
-                if row and int(row["symbolId"]) == contract.id:
-                    lot = row["lotSizeFilter"]
-                    rows.append(
-                        (
-                            monday,
-                            symbol,
-                            lot["qtyStep"],
-                            lot["minOrderQty"],
-                            lot.get("minNotionalValue") or "5",
-                            lot["maxMktOrderQty"],
-                            self.clock(),
-                        )
-                    )
-            self.store.add("limits", 2, rows)
+
+    def collect_limits(self, monday: int) -> None:
+        """Order limits of a week. Only what is still missing is asked for; nothing is replaced."""
+        kept = self.store.db.execute("select symbol from limits where week = ?", (monday,))
+        wanted = set(self.contracts) - set(self.excluded(monday)) - {s for (s,) in kept}
+        if not wanted:
+            return
+        self.read_listings()  # if this fails, no contract has to be tried
+        rows, missing = [], []
+        for symbol in sorted(wanted):
+            try:
+                listing = self.listing(symbol)
+            except rules.Hold:
+                missing.append(symbol)
+                continue
+            try:
+                lot = listing["lotSizeFilter"]
+                values = [lot["qtyStep"], lot["minOrderQty"], lot.get("minNotionalValue") or "5"]
+                values.append(lot["maxMktOrderQty"])
+                if not all(Decimal(v) > 0 for v in values):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError, ArithmeticError):
+                missing.append(symbol)
+                self.listed[1].pop(symbol)  # ask for this one again, not only in the next hour
+            else:
+                rows.append((monday, symbol, *values, self.clock()))
+        self.store.add("limits", 2, rows)
+        if missing:
+            raise Later(f"no order limits yet for {', '.join(missing[:5])} ({len(missing)})")
 
     # rules.Market
 

@@ -53,6 +53,8 @@ class Exchange:
         self.no_rate = set()
         self.notices = [self.notice(GONE, ENDED, ENDED - 48)]
         self.ids = {c: i + 1 for i, c in enumerate(COINS)}
+        self.launches = dict.fromkeys(COINS, 0)
+        self.unlisted, self.no_lot = set(), set()
         self.pages_fail = False
 
     def clock(self):
@@ -138,16 +140,20 @@ class Exchange:
     def market_instruments_info(self, q):
         out = []
         for s in [q["symbol"]] if "symbol" in q else filter(self.alive, COINS):
+            if s in self.unlisted:
+                continue
             alive = self.alive(s)
             out.append(
                 {
                     "symbol": s,
                     "symbolId": self.ids[s],
                     "status": "Trading" if alive else "Closed",
-                    "launchTime": str(feeds.ORIGIN),
+                    "launchTime": str(feeds.ORIGIN + self.launches[s] * HOUR),
                     "fundingInterval": EVERY.get(s, 8) * 60,
                     "deliveryTime": "0" if alive else str(feeds.ORIGIN + self.ended[s] * HOUR),
-                    "lotSizeFilter": {
+                    "lotSizeFilter": {}
+                    if s in self.no_lot
+                    else {
                         "qtyStep": "0.1",
                         "minOrderQty": "0.1",
                         "minNotionalValue": "5",
@@ -199,18 +205,26 @@ def contracts(market):
     return out
 
 
+def trial(listed, key="one", start=START):
+    return feeds.Identity("trial", "", start, feeds.pool_hash(listed), key)
+
+
 class Setup:
     """Stores that survive while the runner is started again."""
 
-    def __init__(self, market):
+    def __init__(self, market, folder=None, key="one"):
         self.market, self.history = market, market.history()
-        self.store = feeds.Store(":memory:")
-        self.base, self.small = record.Book(":memory:"), record.Book(":memory:")
+        self.listed = contracts(market)  # as registered, whatever the exchange does later
+        paths = [folder / f"{n}.sqlite" if folder else ":memory:" for n in ("i", "b", "s")]
+        self.store = feeds.Store(paths[0])
+        self.base, self.small = record.Book(paths[1], "base"), record.Book(paths[2], "small")
+        record.connect(self.store, (self.base, self.small), trial(self.listed, key))
         self.restart()
 
-    def restart(self):
-        self.feed = feeds.Feed(self.store, contracts(self.market), self.market, self.market.clock)
-        self.runner = record.Runner(self.feed, self.history, START, self.base, self.small)
+    def restart(self, listed=None):
+        listed = listed or self.listed
+        self.feed = feeds.Feed(self.store, listed, self.market, self.market.clock)
+        self.runner = record.Runner(self.feed, self.history, self.base, self.small)
 
     def at(self, hour):
         self.market.hour = hour
@@ -353,16 +367,142 @@ def test_a_real_shortage_ends_the_campaign(world):
 
 
 def test_the_small_ledger_cannot_stop_the_base(world):
-    run = Setup(world)
+    steady, run = Setup(world), Setup(world)
+    steady.at(START + 30)
+    world.no_lot = {GONE}
     run.at(START)
-    with run.store.db:
-        run.store.db.execute("delete from limits where symbol = ?", (GONE,))
+    kept = run.store.db.execute("select * from limits order by symbol").fetchall()
+    assert len(kept) == len(COINS) - 1
     view = run.at(START + 30)
-    assert view["base"]["status"] == "running" and view["base"]["settled"] == feeds.stamp(
-        START + 30
-    )
+    assert view["base"]["status"] == "running" and run.rows("base") == steady.rows("base")
     assert "no contract limits" in view["small"]["problem"]["reason"]
+    assert GONE in view["limits"]["reason"] and view["collecting"] is view["planning"] is None
     assert view["small"]["settled"] == feeds.stamp(START + 1)
+    # the late answer is added, what was kept stays, and the ledger goes on from where it stood
+    world.no_lot = set()
+    view = run.at(START + 30)
+    now = run.store.db.execute("select * from limits order by symbol").fetchall()
+    assert set(kept) < set(now) and len(now) == len(COINS) and view["limits"] is None
+    assert run.rows("small") == steady.rows("small")
+
+
+def test_last_weeks_limits_do_not_stand_in(world):
+    run = Setup(world)
+    run.at(START + 160)
+    world.no_lot = set(COINS)
+    view = run.at(START + 168 + 5)
+    assert view["base"]["status"] == "running"
+    assert view["small"]["settled"] == feeds.stamp(START + 169)
+    assert "no contract limits" in view["small"]["problem"]["reason"]
+
+
+def test_a_verdict_can_close_a_copy_of_the_weekly_account(world):
+    run = Setup(world)
+    run.at(START + 168 + 5)
+    rows = {(h, s): json.loads(b) for h, s, b in run.rows("base")}
+    boundary = [k for k, row in rows.items() if "account" in row]
+    assert boundary == [(START + 1, "settled"), (START + 169, "settled")]
+    copy = rules.Account.load(rows[boundary[1]]["account"])
+    before = copy.equity
+    assert before == rows[boundary[1]]["equity"] and copy.strength.quantity
+    assert copy.close(run.feed) < before and not copy.strength.quantity
+    assert run.at(START + 168 + 6)["base"]["confirmed"]["ledgers"]["R"]["quantity"]
+
+
+# --- which record the files belong to -------------------------------------------------------
+
+
+def test_a_trial_cannot_become_the_record(world, monkeypatch):
+    monkeypatch.setattr(record, "merged", lambda *words: ["abc"])
+    monkeypatch.setattr(record, "check_code", lambda commit: None)
+    merge = (feeds.ORIGIN + (START + 100) * HOUR) // 1000
+    monkeypatch.setattr(record, "git", lambda *words: str(merge))
+    run = Setup(world)
+    run.at(START + 5)
+    with pytest.raises(SystemExit, match="holds a trial"):
+        record.register(run.store, (run.base, run.small))
+    assert not run.store.one("select 1 from campaign")
+    # files from before identities existed, or with only one ledger used, are refused as well
+    store, books = feeds.Store(":memory:"), [record.Book(":memory:", r) for r in ("base", "small")]
+    books[0].save({"hour": START, "stage": "traded"}, {})
+    with pytest.raises(SystemExit, match="other records: base"):
+        record.register(store, books)
+    assert store.identity is None
+    for table in ("weeks", "base", "bars"):
+        store = feeds.Store(":memory:")
+        with store.db:
+            columns = len(store.db.execute(f"pragma table_info({table})").fetchall())
+            store.db.execute(f"insert into {table} values({', '.join('1' * columns)})")
+        with pytest.raises(SystemExit, match="other records: inputs"):
+            record.register(store, [record.Book(":memory:", r) for r in ("base", "small")])
+
+
+def test_registration_is_kept_and_can_be_finished(world, monkeypatch):
+    monkeypatch.setattr(record, "merged", lambda *words: ["abc"])
+    monkeypatch.setattr(record, "check_code", lambda commit: None)
+    monkeypatch.setattr(record, "git", lambda *words: str(feeds.ORIGIN // 1000 + START * 3600 - 1))
+    monkeypatch.setattr(feeds, "load_contracts", lambda path: contracts(world))
+    store, books = feeds.Store(":memory:"), [record.Book(":memory:", r) for r in ("base", "small")]
+    with pytest.raises(SystemExit, match="not registered"):
+        record.connect(store, books)
+    bind, books[1].bind = books[1].bind, lambda identity: 1 / 0
+    with pytest.raises(ZeroDivisionError):
+        record.register(store, books)  # interrupted between the files
+    books[1].bind = bind
+    assert record.register(store, books) == START
+    kept = store.identity
+    assert (kept.mode, kept.campaign) == ("registered", "abc")
+    feed = feeds.Feed(store, contracts(world), world, world.clock)
+    runner = record.Runner(feed, world.history(), *books)
+    world.hour = START + 5
+    runner.tick()
+    before = books[0].load()
+    assert record.register(store, books) == START  # again, with a record in the folder
+    runner = record.Runner(feed, world.history(), *books)
+    world.hour += 1
+    runner.tick()
+    assert runner.view()["base"]["status"] == "running" and runner.view()["mode"] == "registered"
+    assert books[0].load()["hour"] == before["hour"] + 1 and store.identity == kept
+    with pytest.raises(SystemExit, match="holds a registered"):
+        record.connect(store, books, trial(contracts(world)))
+    # a ledger that was lost is not quietly started again
+    with pytest.raises(SystemExit, match="small ledger does not belong"):
+        record.register(store, (books[0], record.Book(":memory:", "small")))
+
+
+def test_files_of_different_records_do_not_run_together(world, tmp_path):
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        Setup(world, tmp_path / name, name).at(START + 3)
+    one, two = (Setup(world, tmp_path / n, n) for n in ("one", "two"))
+    for store, base, reference in (
+        (one.store, two.base, one.small),
+        (one.store, one.base, two.small),
+        (two.store, one.base, one.small),
+        (one.store, record.Book(tmp_path / "one/s.sqlite", "base"), one.small),
+    ):
+        feed = feeds.Feed(store, one.listed, world, world.clock)
+        with pytest.raises(SystemExit, match="does not belong|stands in the place"):
+            record.Runner(feed, one.history, base, reference)
+    one.restart()  # its own files still work
+
+
+def test_the_listings_of_a_record_are_fixed(world):
+    run = Setup(world)
+    for change in ({"id": 999}, {"launch_ms": 5}):
+        other = [dataclasses.replace(run.listed[0], **change), *run.listed[1:]]
+        with pytest.raises(SystemExit, match="not the listings"):
+            run.restart(other)
+
+
+def test_a_trial_never_uses_the_official_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(record, "ROOT", tmp_path)
+    folder = tmp_path / "data/d121-record"
+    for words in ([], ["--folder", str(folder)], ["--folder", f"{folder}/../d121-record"]):
+        monkeypatch.setattr(sys, "argv", ["x", "run", "--trial", "2026-12-28", *words])
+        with pytest.raises(SystemExit, match="own --folder"):
+            record.main()
+    assert not folder.exists()
 
 
 def test_changed_weights_are_not_accepted(world):
@@ -371,6 +511,108 @@ def test_changed_weights_are_not_accepted(world):
     with run.store.db:
         run.store.db.execute("update base set body = '[0.1, 0, 0, 0]' where hour = ?", (START + 3,))
     assert "came out changed" in run.at(START + 10)["collecting"]["reason"]
+
+
+# --- listings -------------------------------------------------------------------------------
+
+
+def relaunched(w):
+    w.launches["BTCUSDT"] = -10
+
+
+def renumbered(w):
+    w.ids["BTCUSDT"] = 999
+
+
+def unknown(w):
+    w.unlisted = {"BTCUSDT"}
+
+
+@pytest.mark.parametrize("spoil", [relaunched, renumbered, unknown])
+def test_a_monday_needs_the_registered_listing_of_everything(world, spoil):
+    f = feed(world)
+    spoil(world)
+    world.hour = START
+    f.begin()
+    f.observe()
+    assert not f.store.one("select 1 from schedule where symbol = 'BTCUSDT' and hour = ?", START)
+    with pytest.raises(rules.Hold, match="another listing|no record"):
+        f.collect_week(START)
+    assert not f.store.one("select 1 from bars")  # checked before anything is fetched
+    for work in (f.bars, f.settlements):
+        with pytest.raises(rules.Hold, match="another listing|no record"):
+            work("BTCUSDT", START - 5)
+    with pytest.raises(feeds.Later, match="BTCUSDT"):
+        f.collect_limits(START)
+    for table in ("bars", "funding", "limits"):
+        assert not f.store.one(f"select 1 from {table} where symbol = 'BTCUSDT'")
+    assert f.store.one("select count(*) from limits")[0] == len(COINS) - 1
+
+
+def test_a_week_with_all_its_bars_still_needs_the_listing(world):
+    f = feed(world)
+    world.hour = START
+    f.begin()
+    f.collect_week(START)
+    relaunched(world)
+    world.hour += 1
+    f.begin()
+    with pytest.raises(rules.Hold, match="another listing"):
+        f.collect_week(START)
+
+
+@pytest.mark.parametrize("spoil", ["launches", "ids"])
+def test_a_relisting_during_a_long_absence_leaves_no_trace(world, spoil):
+    run = Setup(world)
+    run.at(START + 60)
+    kept = run.store.one("select max(hour) from bars where symbol = ?", GONE)[0]
+    # it ended while the runner was off and came back under the same symbol
+    world.ended = {}
+    getattr(world, spoil)[GONE] = ENDED + 20
+    run.restart()
+    view = run.at(ENDED + 60)
+    assert "another listing" in view["collecting"]["reason"]
+    assert view["base"]["settled"] == feeds.stamp(kept + 1)
+    assert run.store.one("select max(hour) from bars where symbol = ?", GONE)[0] == kept
+    assert run.store.one("select max(hour) from schedule where symbol = ?", GONE)[0] <= START + 60
+    assert run.store.one("select max(hour) from funding where symbol = ?", GONE)[0] <= START + 60
+    assert run.feed.end(GONE) is None
+
+
+def test_a_relisting_is_seen_in_the_next_hour_without_a_restart(world):
+    f = feed(world)
+    f.bars("BTCUSDT", SEEN - 3)
+    world.hour += 1
+    relaunched(world)
+    f.begin()
+    with pytest.raises(rules.Hold, match="another listing"):
+        f.bars("BTCUSDT", SEEN - 3)
+    assert f.store.one("select max(hour) from bars")[0] == SEEN - 1
+
+
+def test_the_record_that_proves_an_end_is_the_registered_listing(world):
+    f = feed(world)
+    world.hour = ENDED + 2
+    f.begin()
+    f.refresh_notices()
+    f.read_listings()
+    f.listing(GONE)  # right a moment ago
+    world.launches[GONE] = -10
+    with pytest.raises(feeds.Later, match="no closed record"):
+        f.bars(GONE, ENDED - 5)
+    assert f.end(GONE) is None and not f.store.one("select 1 from bars")
+
+
+def test_fetusdt_is_the_listing_of_december(world):
+    fet = next(c for c in feeds.load_contracts(record.CONTRACTS) if c.symbol == "FETUSDT")
+    assert (fet.id, fet.launch_ms, fet.end_ms) == (267, 1_796_378_835_000, 0)
+    now = {"symbolId": 267, "launchTime": "1796378835000"}
+    assert feeds.matches(fet, now)
+    assert not feeds.matches(fet, now | {"launchTime": "1796378835001"})
+    assert not feeds.matches(fet, now | {"symbolId": 74})
+    # 720 hours before the first possible Monday it was already trading
+    monday = record.monday_after(1_798_416_000_000)
+    assert feeds.hour_of(fet.launch_ms) <= monday + 168 - rules.WINDOW
 
 
 # --- bars -----------------------------------------------------------------------------------
@@ -480,8 +722,7 @@ def test_a_contract_that_ended_after_the_decision_still_counts_for_it(world):
         else c
         for c in contracts(world)
     ]
-    late.feed = feeds.Feed(late.store, listed, world, world.clock)
-    late.runner = record.Runner(late.feed, late.history, START, late.base, late.small)
+    late.restart(listed)
     assert late.at(ENDED + 9)["planning"] is None
     query = "select body from weeks"
     assert late.store.one(query) == run.store.one(query)
@@ -539,6 +780,56 @@ def test_a_missing_settlement_needs_proof(world):
             f.funding("C01USDT", hour)
 
 
+def test_a_hole_before_later_settlements_is_asked_for_again(world):
+    f = feed(world)
+    world.hour = START + 24
+    world.no_rate = {("BTCUSDT", START + 8)}
+    f.begin()
+    f.observe()
+    f.settlements("BTCUSDT", START)
+    query = "select hour from funding where hour >= ? order by hour"
+    assert f.store.db.execute(query, (START,)).fetchall() == [
+        (START,),
+        (START + 16,),
+        (START + 24,),
+    ]
+    world.no_rate = set()
+    f.settlements("BTCUSDT", START)
+    assert [h for (h,) in f.store.db.execute(query, (START,))] == [START + 8 * i for i in range(4)]
+    f.settlements("BTCUSDT", START)
+    world.calls.clear()
+    world.hour = START + 25
+    f.begin()
+    f.settlements("BTCUSDT", START)
+    assert len([c for c in world.calls if "funding" in c]) == 1  # nothing old is in doubt
+
+
+@pytest.mark.parametrize("coin", ["BTCUSDT", "C01USDT", GONE])
+def test_a_filled_hole_gives_the_same_record(world, coin):
+    steady, run = Setup(world), Setup(world)
+    for hour in (START, START + 1, START + 40, START + 60):
+        steady.at(hour)
+    run.at(START)
+    run.at(START + 1)
+    assert coin == "BTCUSDT" or coin in run.runner.held() | set(
+        run.runner.week(START + 1)["weights"]
+    )
+    world.no_rate = {(coin, START + 8), (coin, START + 24)}
+    view = run.at(START + 40)  # off since START + 1, and later rows arrive first
+    assert view["base"]["settled"] <= feeds.stamp(START + 8) and view["base"]["problem"]
+    run.restart()
+    world.no_rate = {(coin, START + 24)}
+    view = run.at(START + 41)
+    # D needs every rate of its coins before the next target, R only up to the boundary
+    known = START + 2 if coin == "BTCUSDT" else START + 8
+    assert feeds.stamp(known) <= view["base"]["settled"] < feeds.stamp(START + 24)
+    world.no_rate = set()
+    assert run.at(START + 60)["base"]["status"] == "running"
+    for name in ("base", "small"):
+        assert run.rows(name) == steady.rows(name)
+        assert getattr(run, name).load() == getattr(steady, name).load()
+
+
 def test_a_changed_pace_while_away_is_not_guessed(world, monkeypatch):
     f, due = feed(world), (SEEN // 8 + 1) * 8
     monkeypatch.setitem(EVERY, "BTCUSDT", 4)
@@ -579,7 +870,7 @@ def test_the_merge_fixes_the_start_and_a_correction_keeps_it(tmp_path, monkeypat
         git("add", ".")
 
     monkeypatch.setattr(record, "ROOT", tmp_path)
-    store = feeds.Store(":memory:")
+    store, books = feeds.Store(":memory:"), [record.Book(":memory:", r) for r in ("base", "small")]
     git("init", "-b", "main")
     git("commit", "--allow-empty", "-m", "first")
     git("checkout", "-b", "work")
@@ -587,19 +878,29 @@ def test_the_merge_fixes_the_start_and_a_correction_keeps_it(tmp_path, monkeypat
     git("commit", "-m", "tool")  # Wednesday
     git("update-ref", "refs/remotes/origin/main", "main")
     with pytest.raises(SystemExit, match="not on origin/main"):
-        record.register(store)
+        record.register(store, books)
     git("checkout", "main")
     git("merge", "--no-ff", "work", "-m", "merge", at="2027-01-04T00:00:00+00:00")  # a Monday
     git("update-ref", "refs/remotes/origin/main", "main")
-    start = record.register(store)
-    assert feeds.stamp(start) == "2027-01-11T00:00Z" and record.register(store) == start
+    start = record.register(store, books)
+    assert feeds.stamp(start) == "2027-01-11T00:00Z" and record.register(store, books) == start
     (tmp_path / record.FROZEN[0]).write_text("two")
     with pytest.raises(SystemExit, match="not the registered version"):
-        record.register(store)
+        record.register(store, books)
     git("commit", "-am", "fix", at="2027-02-01T12:00:00+00:00")
     git("update-ref", "refs/remotes/origin/main", "main")
-    assert record.register(store) == start
+    assert record.register(store, books) == start
     assert store.one("select count(*) from campaign") == (2,)
+    # a rebuild in another folder finds the first merge too, even if the file is added once more
+    git("rm", "tools/d121_record.py")
+    git("commit", "-m", "gone", at="2027-02-02T12:00:00+00:00")
+    write("three")
+    git("commit", "-m", "back", at="2027-02-03T12:00:00+00:00")
+    git("update-ref", "refs/remotes/origin/main", "main")
+    again, two = feeds.Store(":memory:"), [record.Book(":memory:", r) for r in ("base", "small")]
+    assert record.register(again, two) == start
+    assert again.identity.campaign == store.identity.campaign
+    assert again.identity.key != store.identity.key
 
 
 def test_the_contract_list_covers_the_symbols():

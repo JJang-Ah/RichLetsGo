@@ -32,9 +32,11 @@ for c in feeds.load_contracts(record.CONTRACTS):
     # tested by the comparison, because the frozen files hold every settlement.
     contracts.append(dataclasses.replace(c, seen=KNOWN, next=STOP + 24))
 store = feeds.Store(out / "inputs.sqlite")
+base, small = record.Book(out / "base.sqlite", "base"), record.Book(out / "small.sqlite", "small")
+pool = feeds.pool_hash(contracts)
+record.connect(store, (base, small), feeds.Identity("trial", "", START, pool, "check"))
 feed = feeds.Feed(store, contracts, clock=clock)
-base, small = record.Book(out / "base.sqlite"), record.Book(out / "small.sqlite")
-runner = record.Runner(feed, cut, START, base, small)
+runner = record.Runner(feed, cut, base, small)
 runner.tick()
 print("problems", runner.problems)
 print("ends", {s: feeds.stamp(feed.end(s)) for s in feed.contracts if (feed.end(s) or 0) > START})
