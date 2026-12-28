@@ -92,6 +92,10 @@ h3 { font-size: 14px; margin: 22px 0 6px; }
 #paper .metrics dd {font-size:clamp(17px,2.5vw,32px)}
 #paper .coins article {overflow-wrap:anywhere}
 #paper .coins p {margin-bottom:2px}
+#paper .ledgers {grid-template-columns:repeat(3,minmax(0,1fr));margin-top:14px}
+#paper .ledgers strong {display:block}
+#paper .section-title + .scroll {margin-top:14px}
+#paper .ledgers .facts {margin-top:14px}
 #paper .section-title .muted {font-size:13px}
 [hidden] { display:none !important }
 .overview-grid { display:grid; grid-template-columns:minmax(0,1.85fr) minmax(322px,1fr); gap:18px; }
@@ -294,6 +298,7 @@ form.inline { display: inline; margin-left: 8px; }
   .metrics dt small {display:none}
   .metrics {gap:6px}
   .coins {gap:8px}
+  #paper .ledgers {grid-template-columns:minmax(0,1fr)}
   .coins article {padding:10px}
   .status {gap:6px}
   .identity {flex:1 1 auto}

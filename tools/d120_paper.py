@@ -152,13 +152,37 @@ def snapshot(frame: dict[str, Any], bar: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def write(folder: Path, report: dict[str, Any]) -> None:
+def curve(frame: dict[str, Any]) -> dict[str, Any]:
+    """The main plan at every closed hour, as rec.measure computes it.
+
+    `equity` has one more value than `low`: the worst value of an hour lies between two boundaries.
+    """
+    market, w = frame["closed"], next(iter(frame["weights"].values()))[:-1]
+    o, h, low, c, f = (market[k] for k in "ohlcf")
+    fee = np.abs(np.diff(w, axis=0, prepend=0 * w[:1])).sum(1) * rec.COST
+    ret = np.vstack((o[1:], c[-1:])) / o - 1  # to the next open; only the last hour has a close
+    gain = (w * ret - w * f).sum(1) - fee
+    worst = np.where(w > 0, w * (low / o - 1), w * (h / o - 1)).sum(1) - fee
+    gross = np.abs(w).sum(1)
+    dead = np.flatnonzero((gross > 0) & (1 + worst <= 0.02 * gross))
+    if len(dead):
+        gain[dead[0]], gain[dead[0] + 1 :], worst[dead[0] + 1 :] = -1, 0, 0
+    equity = np.r_[1, np.cumprod(1 + gain)]
+    lowest = np.maximum(equity[:-1] * (1 + worst), 0)
+    return {
+        "start": stamp(frame["begin"]),
+        "equity": equity.round(10).tolist(),
+        "low": lowest.round(10).tolist(),
+    }
+
+
+def write(folder: Path, report: dict[str, Any], name: str = "d120-paper.json") -> None:
     folder.mkdir(parents=True, exist_ok=True)
     tmp = folder / f".paper-{os.getpid()}.tmp"
     tmp.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
     for wait in (0.05, 0.1, 0.2, None):
         try:
-            tmp.replace(folder / "d120-paper.json")
+            tmp.replace(folder / name)
             return
         except PermissionError:  # Windows refuses while the dashboard is reading the file.
             if wait is None:
@@ -172,7 +196,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--watch", action="store_true")
     args = parser.parse_args()
-    frame = None
+    frame, drawn = None, None
     while True:
         try:
             hour = current_hour()
@@ -189,6 +213,9 @@ def main() -> None:
             if current_hour() != hour or (datetime.now(UTC) - at).total_seconds() > 45:
                 raise ValueError("Quote too old")
             write(args.out, result | {"at": at.isoformat()})
+            if drawn != hour:  # only now is the last closed candle known to be final
+                write(args.out, curve(frame), "d120-curve.json")
+                drawn = hour
             print(at.isoformat(), "updated", result["decision"], flush=True)
         except (Exception, SystemExit) as exc:
             print(

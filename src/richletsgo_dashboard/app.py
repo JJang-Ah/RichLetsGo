@@ -18,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import fmt, paper, research
+from . import compare, fmt, paper, research
 from .charts import Series, line_chart, sparkline
 from .control import COMMANDS, TraderClient
 from .security import HEADERS, Auth, allowed_hosts, same_origin
@@ -35,6 +35,7 @@ PAGES = (
     ("logs", "/logs", "기록"),
     ("decisions", "/decisions", "결정·AI"),
     ("paper", "/paper", "가상매매"),
+    ("compare", "/compare", "전략 비교"),
     ("research", "/research", "모의 기록"),
     ("control", "/control", "제어"),
 )
@@ -101,6 +102,7 @@ def create_app(
     port: int,
     research_file: Path | None = None,
     paper_dir: Path | None = None,
+    d121_dir: Path | None = None,
 ) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     previous_revoke = auth.on_revoke
@@ -207,6 +209,30 @@ def create_app(
     @app.get("/paper", response_class=HTMLResponse)
     def paper_view(request: Request) -> HTMLResponse:
         return page(request, "paper", source.snapshot(), labels=research.PLANS, **provisional())
+
+    comparison = compare.Comparison(paper_dir, d121_dir)
+
+    @app.get("/api/compare")
+    def compare_status() -> JSONResponse:
+        found = comparison.read(datetime.now(UTC))
+        return JSONResponse(
+            {
+                "hour": found["mark"],
+                "delayed": any(found["late"].values()),
+                "fields": found["fields"],
+            }
+        )
+
+    @app.get("/compare", response_class=HTMLResponse)
+    def compare_view(request: Request) -> HTMLResponse:
+        return page(
+            request,
+            "compare",
+            source.snapshot(),
+            names=compare.NAMES,
+            percent=compare.percent,
+            **comparison.read(datetime.now(UTC)),
+        )
 
     @app.get("/research", response_class=HTMLResponse)
     def research_page(request: Request) -> HTMLResponse:

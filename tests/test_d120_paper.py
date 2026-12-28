@@ -63,6 +63,43 @@ def test_simulated_change_and_cost(tmp_path):
     assert json.loads(dest.read_bytes()) == result
 
 
+def test_curve_moves_to_the_next_open_like_the_official_measure():
+    """The price jumps between two flat candles: the jump belongs to the hour before it."""
+    bars = np.array([100.0, 101.0])[:, None].repeat(4, 1)
+    m = {k: bars for k in "ohlc"} | {"f": np.zeros((2, 4))}
+    w = np.zeros((3, 4))
+    w[:, 0] = 1
+    drawn = paper.curve({"begin": paper.BEGIN, "closed": m, "weights": {"main": w}})
+    expected = paper.rec.measure(m, w[:-1], 0, 2)
+    assert drawn["equity"] == pytest.approx([1, 1.01 - paper.rec.COST, 1.01 - paper.rec.COST])
+    assert round((drawn["equity"][-1] - 1) * 100, 2) == expected["total_pct"] > 0.9
+
+
+@pytest.mark.parametrize("gap", [0, 0.004])
+@pytest.mark.parametrize("size", [0.6, 60])
+def test_curve_agrees_with_the_official_measure(size, gap):
+    """At any window: the return exactly, and the fall as M2-21 measures it."""
+    rng = np.random.default_rng(3)
+    n = 300
+    c = 100 * np.exp(rng.normal(0, 0.006, (n, 4)).cumsum(0))
+    o = np.vstack((np.full(4, 100.0), c[:-1])) * (1 + rng.normal(0, 1, (n, 4)) * gap)
+    m = {"o": o, "h": np.maximum(o, c) * 1.003, "l": np.minimum(o, c) * 0.997, "c": c}
+    m["f"] = np.where(np.arange(n)[:, None] % 8 == 7, 0.0003, 0.0)
+    w = np.repeat(rng.choice([0, 0, 0.18, -0.18], (n // 10 + 1, 4)), 10, axis=0)[: n + 1] * size
+    drawn = paper.curve({"begin": paper.BEGIN, "closed": m, "weights": {"main": w}})
+    equity, low = np.array(drawn["equity"]), np.array(drawn["low"])
+    assert len(equity) == n + 1 and len(low) == n and drawn["start"] == paper.stamp(paper.BEGIN)
+    if size == 60:  # wiped out: nothing comes back
+        assert paper.rec.measure(m, w[:-1], 0, n)["liquidated"] and equity[-1] == 0
+        return
+    for a, b in ((0, n), (0, 1), (37, 201), (120, n)):
+        expected = paper.rec.measure(m, w[:-1], a, b)
+        peak = np.maximum.accumulate(equity[a:b])
+        fall = max((1 - low[a:b] / peak).max(), (1 - equity[a + 1 : b + 1] / peak).max(), 0)
+        assert round((equity[b] / equity[a] - 1) * 100, 2) == expected["total_pct"]
+        assert round(fall * 100, 2) == expected["mdd_pct"]
+
+
 def test_current_bar_must_match(monkeypatch):
     monkeypatch.setattr(paper.rec, "bybit", lambda _: [["0", "100", "105", "95", "101"]])
     with pytest.raises(ValueError):
@@ -93,6 +130,7 @@ def test_worker_reloads_after_refusal_and_reports_the_reason(tmp_path, monkeypat
     monkeypatch.setattr(paper, "current_hour", lambda: paper.BEGIN)
     monkeypatch.setattr(paper, "live_bar", lambda _: {"o": np.full(4, 101.0)})
     monkeypatch.setattr(paper, "snapshot", lambda frame, bar: {"decision": "now"})
+    monkeypatch.setattr(paper, "curve", lambda frame: {"curve": frame["end"]})
     monkeypatch.setattr(paper.time, "sleep", nap)
     monkeypatch.setattr(
         sys, "argv", ["d120_paper", "--data", str(tmp_path), "--out", str(tmp_path), "--watch"]
