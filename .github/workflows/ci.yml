@@ -34,3 +34,20 @@ jobs:
         run: python -m mypy
       - name: Test
         run: python -m pytest -ra --tb=short --durations=20 -vv
+
+  research:
+    name: Research tests (NumPy)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install development dependencies and NumPy
+        run: python -m pip install -e ".[dev]" numpy==2.5.4
+      - name: Test
+        shell: bash
+        run: python -m pytest -ra --tb=short tests/test_d12*.py
