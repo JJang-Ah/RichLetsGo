@@ -730,6 +730,72 @@ def test_a_stop_that_is_firing_is_neither_changed_nor_overtaken():
     assert w.held() == (0, 0) and len(w.desk.journal.stops()) == 1
 
 
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize(
+    "gaps", [(29_000,), (1000,), (5000, 10_000, 15_000, 20_000, 25_000, 29_999)]
+)
+@pytest.mark.parametrize("missing", ["gone", "old", "zero"])
+def test_a_missing_price_does_not_settle_a_doubt_about_the_stop(gaps, missing, restart):
+    w = World().hold(r=1)
+    w.goal()
+    w.price[X] = D("79.9")
+    start = w.now
+    assert not sends(w.look()) and X in w.state.watch
+    for gap in gaps:
+        w.now = start + gap
+        if restart:
+            w.restart()
+        last, at = (D(0), w.now) if missing == "zero" else (D("79.9"), w.now - 5001)
+        quotes = {} if missing == "gone" else {X: live.Quote(last, last, at)}
+        out = w.look(quotes=quotes)
+        assert not sends(out) and not changes(out) and w.state.watch[X].since == start
+    w.now = start + 29_999
+    assert not sends(w.look())
+    w.now = start + 30_000
+    assert urgent(w.look()) == [-1]
+
+
+def test_the_reduction_comes_even_when_the_price_is_still_missing():
+    w = World().hold(r=1)
+    w.goal()
+    w.price[X] = D("79.9")
+    w.look()
+    w.now += 30_000
+    assert urgent(w.look(quotes={})) == [-1]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_stop_that_fired_without_a_price_needs_no_reduction(restart):
+    w = World().hold(r=1)
+    w.goal()
+    w.price[X] = D("79.9")
+    w.look()
+    stop = w.stops[X].id
+    w.now += 29_000
+    w.look(quotes={})
+    if restart:
+        w.restart()
+    w.trade(stop, X, D(-1))
+    w.now += 1000
+    assert not sends(w.look()) and w.held() == (0, 0) and not w.state.watch
+    assert len(w.desk.journal.stops()) == 1
+
+
+def test_a_newer_price_on_the_right_side_settles_the_doubt():
+    w = World().hold(r=1)
+    w.goal()
+    w.price[X] = D("79.9")
+    w.look()
+    w.now += 10_000
+    w.look(quotes={})
+    w.price[X] = D(81)
+    w.look()
+    assert not w.state.watch
+    w.now += 1000
+    w.look(quotes={})  # a missing price alone does not start a new doubt
+    assert not w.state.watch
+
+
 @pytest.mark.parametrize("price, wait", [(70, 0), (100, 30_000)])
 def test_a_reduction_and_a_stop_change_never_leave_together(price, wait):
     w = unprotected()
@@ -1201,6 +1267,30 @@ def test_a_break_that_nobody_saw_is_counted_before_the_new_target(hours, cleaned
     assert [a.quantity for a in sent] == ([D(-1)] if cleaned else [])
     assert all(a.id.startswith("dA-") for a in sent)
     assert not w.state.clearing and w.desk.missed() == 0
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("seen", [False, True])
+@pytest.mark.parametrize("late, cleaned", [(-1, False), (0, True), (1, True)])
+def test_targets_that_come_back_as_the_window_ends(late, cleaned, seen, restart):
+    w = World(outage=1).hold(r=1)
+    w.goal(r={X: weight(1)})
+    w.look()
+    w.later(minute=0)
+    opening = w.now
+    if seen:  # they were there once inside the window
+        w.goal(r={X: weight(1)})
+        w.look()
+    w.signal = targets.Missing("stopped")
+    w.now = opening + live.WINDOW - 1
+    w.look()
+    assert not w.state.clearing
+    w.now = opening + live.WINDOW + late
+    if restart:
+        w.restart()
+    w.goal(r={X: weight(1)})
+    assert urgent(w.look()) == ([-1] if cleaned and not seen else [])
+    assert w.state.good == MONDAY + 2
 
 
 @pytest.mark.parametrize("back", [False, True])

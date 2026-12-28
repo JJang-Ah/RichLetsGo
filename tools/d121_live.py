@@ -198,6 +198,7 @@ class Watch:
     asked: int = 0
     warned: bool = False
     urgent: bool = False
+    beyond: bool = False  # the price stood beyond an open stop; only a newer price clears it
     again: bool = False  # a reduction went out: look at what is left as soon as it has ended
 
 
@@ -503,7 +504,7 @@ class Desk:
             elif signal.hour != self.hour:
                 self.signal = targets.Missing("the targets belong to another hour")
             else:
-                self._outage(self.hour - self.state.good - 1)  # windows that closed unseen
+                self._outage(self.missed())  # windows that closed before these targets came
                 self.state.good = max(self.state.good, self.hour)
         self.trouble = self._compare()
         self._protect()
@@ -601,8 +602,12 @@ class Desk:
         found = [s.price for s in whole if pieces.covers(s, position, price) and s.price]
         for stop in whole:
             self.know_stop(stop.id, symbol)
-        quote = self._quote(symbol)
-        if quote is not None and any(pieces.passed(net, p, quote.last) for p in found):
+        quote, watch = self._quote(symbol), state.watch.get(symbol)
+        if quote is None:
+            doubted = watch is not None and watch.beyond  # a missing price settles nothing
+        else:
+            doubted = any(pieces.passed(net, p, quote.last) for p in found)
+        if found and doubted:
             return BEYOND  # it fires right now or is not what it seems
         for p in found:
             state.needed[symbol] = pieces.tighter(net, p, state.needed[symbol])
@@ -621,6 +626,7 @@ class Desk:
                 state.watch.pop(symbol, None)
                 continue
             watch = state.watch.setdefault(symbol, Watch(self.now))
+            watch.beyond = watch.beyond or why == BEYOND
             elapsed, unsure = self.now - watch.since, symbol in self.facts.unsure
             if not watch.warned:
                 watch.warned = True
