@@ -4,6 +4,7 @@ import dataclasses
 import json
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -394,6 +395,31 @@ def test_last_weeks_limits_do_not_stand_in(world):
     assert view["base"]["status"] == "running"
     assert view["small"]["settled"] == feeds.stamp(START + 169)
     assert "no contract limits" in view["small"]["problem"]["reason"]
+
+
+def test_the_dashboard_accepts_what_the_recorder_writes(world, tmp_path):
+    compare = pytest.importorskip("richletsgo_dashboard.compare")
+    path, run = tmp_path / "d121-paper.json", Setup(world)
+
+    def shown(hour):
+        record.publish(path, run.at(hour))
+        now = datetime.fromtimestamp(world.clock() / 1000, UTC)
+        return compare.Comparison(None, tmp_path).read(now)["record"]
+
+    assert shown(START - 1).base.status == shown(START).small.status == "waiting"
+    assert shown(START + 1).base.total == 0
+    read = shown(START + 170)
+    assert (read.base.status, len(read.base.weekly), len(read.week.top)) == ("running", 2, 10)
+    assert float(read.base.total) == pytest.approx(
+        run.base.load()["account"]["strength"]["equity"]
+        + run.base.load()["account"]["confidence"]["equity"]
+        - 1
+    )
+    assert read.small.open.worth > 200 and set(read.week.weights) <= set(read.week.top)
+    world.no_lot = set(COINS)
+    world.missing = {("C08USDT", START + 330)}
+    read = shown(START + 340)
+    assert read.planning and read.base.behind == 3 and read.base.status == "late"
 
 
 def test_a_verdict_can_close_a_copy_of_the_weekly_account(world):

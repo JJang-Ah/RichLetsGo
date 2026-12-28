@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% macro value(key) %}<span class="figure" data-paper="{{ key }}">{{ fields[key] }}</span>{% endmacro %}
+{% macro change(x) %}<td class="r {{ 'up' if x and x > 0 else 'down' if x and x < 0 }}">{{ percent(x) }}</td>{% endmacro %}
+{% macro lagging(text) %}<p class="flag" role="status">{{ text }}</p>{% endmacro %}
+{% block main %}
+<div id="paper" data-hour="{{ mark }}" data-source="/api/compare">
+<p class="flag" id="lag" role="status"{% if not (late.d120 or late.d121) %} hidden{% endif %}>갱신이 늦은 기록이 있습니다. 마지막 값을 표시합니다.</p>
+{% if record and record.mode == 'trial' %}<p class="flag" role="alert">시험 자료입니다. D121 정식 기록이 아닙니다.</p>{% endif %}
+
+<section class="card">
+  <div class="section-title"><h2>장부별 현재 상태</h2><span class="pill">모의 전용 · 주문 없음</span></div>
+  <p class="muted">누적 수익률은 각 장부의 시작일부터 셉니다. 시작일이 다르므로 이 값끼리 비교하지 마세요. 비교는 아래 표를 보세요.</p>
+  <div class="coins ledgers">
+    <article>
+      <div class="section-title"><b>D120 주 전략</b><span class="pill {{ 'bad' if late.d120 }}">{{ '자료 없음' if not frame else '기록 멈춤' if late.d120 else '진행 중' }}</span></div>
+      {% if frame %}
+      <strong>{{ value('d120-total') }}</strong>
+      <small>누적 · 현재 가격 기준 잠정</small>
+      <dl class="facts">
+        <div><dt>최대 낙폭</dt><dd>{{ value('d120-risk') }}</dd></div>
+        <div><dt>현재 총 비중</dt><dd>{{ value('d120-exp') }}</dd></div>
+        <div><dt>시작</dt><dd>2026.12.24 09:00</dd></div>
+        <div><dt>첫 판정</dt><dd>2027.06.24</dd></div>
+        <div><dt>갱신</dt><dd>{{ value('d120-at') }}</dd></div>
+      </dl>
+      {% else %}<p class="empty">D120 관찰 도구의 자료를 기다립니다.</p>{% endif %}
+    </article>
+    {% for key, name in names.items() %}
+    {% set x = record[key] if record else none %}
+    <article>
+      <div class="section-title"><b>{{ name }}</b><span class="pill {{ 'bad' if late.d121 or (x and x.status in ('held', 'ended')) }}">{{ '자료 없음' if not x else '기록 멈춤' if late.d121 else x.label }}</span></div>
+      {% if x %}
+      <strong class="figure">{{ percent(x.total) }}</strong>
+      <small>누적 · {{ (x.settled | kst('%m.%d %H:%M')) ~ ' 확정' if x.settled else '첫 체결 전' }}</small>
+      <dl class="facts">
+        {% if key == 'small' %}<div><dt>평가액</dt><dd class="figure">{{ (x.confirmed.equity | money) ~ ' USDT' if x.confirmed else '-' }}</dd></div>{% endif %}
+        <div><dt>최대 낙폭</dt><dd class="figure">{{ x.confirmed.drawdown | pct if x.confirmed else '-' }}</dd></div>
+        <div><dt>현재 가격 기준 잠정</dt><dd>{{ value(key ~ '-open') }}</dd></div>
+        <div><dt>시작</dt><dd>{{ record.first | kst('%Y.%m.%d %H:%M') }}</dd></div>
+        <div><dt>{{ '판정' if key == 'base' else '용도' }}</dt><dd>{{ record.verdict | kst('%Y.%m.%d') if key == 'base' else '참고용' }}</dd></div>
+        <div><dt>갱신</dt><dd>{{ value('d121-at') }}</dd></div>
+      </dl>
+      {% if x.status == 'waiting' %}<p class="muted">첫 판단 {{ record.start | kst('%Y.%m.%d %H:%M') }}, 한 시간 뒤 첫 모의 체결.</p>{% endif %}
+      {% if x.behind %}<p class="muted">{{ x.behind }}시간 분이 아직 확정되지 않았습니다.</p>{% endif %}
+      {% if x.problem %}{{ lagging(('보류: ' if x.status == 'held' else '대기: ') ~ x.problem.reason) }}{% endif %}
+      {% if x.reason %}{{ lagging('종료 이유: ' ~ x.reason) }}{% endif %}
+      {% else %}<p class="empty">D121 기록 파일을 기다립니다.</p>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>같은 기간 비교</h2>
+  {% if pairs %}
+  <div class="scroll plans"><table>
+    <thead><tr><th>항목</th>{% for key in pairs %}<th class="r">{{ names[key] }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      <tr><th scope="row">비교 구간 (KST)</th>{% for p in pairs.values() %}<td class="r">{{ p.since | kst('%m.%d %H:%M') }}<br>~ {{ p.until | kst('%m.%d %H:%M') }}</td>{% endfor %}</tr>
+      <tr><th scope="row">이 장부 수익률</th>{% for p in pairs.values() %}{{ change(p.ledger) }}{% endfor %}</tr>
+      <tr><th scope="row">같은 구간 D120 수익률</th>{% for p in pairs.values() %}{{ change(p.d120) }}{% endfor %}</tr>
+      <tr><th scope="row">차이 (장부 − D120)</th>{% for p in pairs.values() %}<td class="r"><b>{{ (p.gap * 100) | signed }}%p</b></td>{% endfor %}</tr>
+      <tr><th scope="row">이 장부 최대 낙폭</th>{% for p in pairs.values() %}<td class="r">{{ p.ledger_fall | pct }}</td>{% endfor %}</tr>
+      <tr><th scope="row">같은 구간 D120 최대 낙폭</th>{% for p in pairs.values() %}<td class="r">{{ p.d120_fall | pct }}</td>{% endfor %}</tr>
+    </tbody>
+  </table></div>
+  {% else %}<p class="empty">{{ 'D121 첫 체결 한 시간 뒤부터 표시됩니다.' if record and record.base.status == 'waiting' else '두 기록이 함께 확정한 구간이 아직 없습니다.' }}</p>{% endif %}
+  <p class="muted">두 기록이 모두 확정한 시각까지만 셉니다. D120은 이미 들고 있던 비중을 이어 가고 D121은 보유 없이 시작해 진입 비용을 냅니다. 비용도 다릅니다. D120은 편도 0.075%, D121은 거래대금에 따라 다르고, 250 USDT 장부는 거래소 최소 주문까지 적용합니다.</p>
+</section>
+
+{% if weeks %}
+<section class="card">
+  <h2>주별 수익률</h2>
+  <div class="scroll plans"><table>
+    <thead><tr><th>한 주 (KST)</th><th class="r">D120</th><th class="r">D121 기준</th><th class="r">250 USDT</th></tr></thead>
+    <tbody>{% for w in weeks %}<tr><th scope="row">{{ w.since | kst('%Y.%m.%d %H:%M') }}부터</th>{{ change(w.d120) }}{{ change(w.base) }}{{ change(w.small) }}</tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if record %}
+{% for name, p in [('자료 수집', record.collecting), ('월요일 판단', record.planning), ('참고 장부 주문 규격', record.limits)] if p %}
+{{ lagging(name ~ ' ' ~ ('대기' if p.late else '보류') ~ ': ' ~ p.reason) }}
+{% endfor %}
+{% set week = record.week %}
+{% if week %}
+<section class="card">
+  <h2>D121 이번 주 판단</h2>
+  {% if week.shortage %}{{ lagging('적격 종목 부족: ' ~ week.shortage) }}
+  {% else %}
+  <dl class="metrics">
+    <div><dt>주간 배율</dt><dd class="figure">{{ '%.2f' | format(week.factor) }}배</dd></div>
+    <div><dt>BTC 일 변동성 (28일)</dt><dd class="figure">{{ week.btc.volatility | pct }}</dd></div>
+    <div><dt>BTC와 90일 평균</dt><dd class="{{ 'up' if week.btc.close > week.btc.average else 'down' }}">{{ '평균 위' if week.btc.close > week.btc.average else '평균 이하' }}</dd></div>
+  </dl>
+  <div class="scroll"><table>
+    <thead><tr><th class="r">순위</th><th>거래대금 상위 종목</th><th class="r">상대 강도 목표 비중</th></tr></thead>
+    <tbody>{% for s in week.top %}<tr><td class="r">{{ loop.index }}</td><td>{{ s }}</td><td class="r">{{ week.weights[s] | pct if s in week.weights else '-' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="stamp">목표 비중은 상대 강도 전략의 자본 대비이며 주간 배율이 들어 있습니다 · 제외 {{ week.excluded | length }}개(폐지 또는 상장 720시간 미만)</p>
+  {% endif %}
+</section>
+{% endif %}
+{% for key, name in names.items() if record[key].confirmed %}
+{% set x = record[key] %}
+<section class="card">
+  <div class="section-title"><h2>{{ name }} 내역</h2><span class="muted">{{ x.settled | kst('%m.%d %H:%M') }} 정산까지 · {{ '자본 1 기준' if key == 'base' else 'USDT' }}</span></div>
+  <div class="scroll plans"><table>
+    <thead><tr><th>전략</th><th class="r">자본</th><th class="r">수수료</th><th class="r">펀딩</th><th>보유 수량</th></tr></thead>
+    <tbody>{% for label, part in [('상대 강도', x.confirmed.ledgers.R), ('D120 점수', x.confirmed.ledgers.D)] %}<tr>
+      <th scope="row">{{ label }}</th>
+      {% for n in (part.equity, part.fees, part.funding) %}<td class="r">{{ '%.4f' | format(n) }}</td>{% endfor %}
+      <td class="text">{% for s, q in part.quantity.items() %}{{ s }} {{ '%.6g' | format(q) }}{{ ', ' if not loop.last }}{% else %}없음{% endfor %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if key == 'small' and x.open and x.open.skipped %}
+  <h3>이번 시간에 건너뛴 주문</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>계약</th><th>전략</th><th>이유</th><th class="r">금액 (USDT)</th></tr></thead>
+    <tbody>{% for s in x.open.skipped %}<tr><td>{{ s.symbol }}</td><td>{{ {'R': '상대 강도', 'D': 'D120 점수'}.get(s.strategy, s.strategy) }}</td><td>{{ s.text }}</td><td class="r">{{ s.amount | money }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+</section>
+{% endfor %}
+<section class="card"><h2>D121 판정 조건</h2><dl class="facts">
+  <div><dt>대상</dt><dd>D121 기준 장부만</dd></div>
+  <div><dt>기간</dt><dd>{{ record.first | kst('%Y.%m.%d') }} ~ {{ record.verdict | kst('%Y.%m.%d') }}, 연속 26주</dd></div>
+  <div><dt>최소 보유</dt><dd>상대 강도 13주, D120 점수 4주</dd></div>
+  <div><dt>통과</dt><dd>연 15% 이상, 최대 낙폭 20% 이하</dd></div>
+</dl><p class="muted">청산 비용까지 뺀 값으로 마지막에 한 번 판정합니다. 이 화면의 중간 값은 판정이 아니며, 통과해도 실거래 승인이 아닙니다.</p></section>
+{% endif %}
+</div>
+{% endblock %}

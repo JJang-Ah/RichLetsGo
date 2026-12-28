@@ -37,6 +37,7 @@ def main() -> None:
         "--research-file", type=Path, help="Optional local D120 stdout file (UTF-8)"
     )
     parser.add_argument("--paper-dir", type=Path, help="Local provisional observation folder")
+    parser.add_argument("--d121-dir", type=Path, help="Folder of the D121 paper record")
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--db", type=Path, help="Read-only Trader database without control")
     sources.add_argument(
@@ -86,6 +87,7 @@ def main() -> None:
         port=args.port,
         research_file=args.research_file,
         paper_dir=args.paper_dir,
+        d121_dir=args.d121_dir,
     )
     uvicorn.run(app, host=LOOPBACK, port=args.port, log_level="info", access_log=False)
 

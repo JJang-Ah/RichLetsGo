@@ -185,7 +185,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const lag = document.getElementById("lag");
     setInterval(async () => {
       try {
-        const r = await fetch("/api/paper", {cache:"no-store",signal:AbortSignal.timeout(8000)});
+        const r = await fetch(paper.dataset.source || "/api/paper", {cache:"no-store",signal:AbortSignal.timeout(8000)});
         if (!r.ok) throw new Error();
         const data = await r.json();
         if (!data.hour) throw new Error();
