@@ -160,11 +160,13 @@ class Journal:
             return False
         if fill.order not in self.owners:
             raise rules.Hold(f"execution {fill.id} belongs to no order of ours")
+        owner = self.owners[fill.order]
+        if owner in self.events and self.events[owner].symbol != fill.symbol:
+            raise rules.Hold(f"execution {fill.id} names another contract than its order")
         if not (fill.quantity and fill.price > 0):
             raise rules.Hold(f"execution {fill.id} is invalid")
         self.fills[fill.id] = fill
         self._by_order.setdefault(fill.order, []).append(fill)
-        owner = self.owners[fill.order]
         for event in self.events.values():
             late = event.closed is not None and fill.seq <= event.closed
             if event.symbol == fill.symbol and (late or event.id == owner):

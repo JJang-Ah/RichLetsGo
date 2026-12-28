@@ -157,6 +157,7 @@ class Stop:
     kind: str | None  # stopOrderType
     mode: str | None  # tpslMode of the order, not of the position
     trigger: str | None
+    rises: bool | None  # triggerDirection: True when it fires on a rising price
     active: bool
 
 
@@ -168,6 +169,9 @@ def covers(stop: Stop, position: Position, needed: Decimal) -> bool:
         and stop.mode == "Full"
         and stop.trigger == "LastPrice"
         and stop.quantity == -position.quantity
+        and stop.rises is (position.quantity < 0)
         and stop.price is not None
+        and stop.price.is_finite()
+        and stop.price > 0
         and tighter(position.quantity, stop.price, needed) == stop.price
     )

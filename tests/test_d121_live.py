@@ -74,7 +74,7 @@ class World:
         self.contracts, self.more = {}, {}
         self.moves = True  # stop changes work
         self.fraction = D(1)  # of every order that fills
-        state = live.State.begin(D(250), D("1e-9"), MONDAY, MONDAY, D(250))
+        state = live.State.begin(D(250), D("1e-9"), "abc", MONDAY, MONDAY, D(250))
         self.desk = live.Desk(self.limits, "d", "test", state, self.now - HOUR)
         self.desk.activate()
         self.signal = self.goal()
@@ -89,15 +89,20 @@ class World:
         hour = feeds.hour_of(self.now)
         if r is None:
             r = dict.fromkeys(self.desk.books.side["R"].quantity, 0.1)
-        self.signal = targets.Targets(hour, targets.week_of(hour), r or {}, d or {})
+        self.signal = targets.Targets(hour, targets.week_of(hour), r or {}, d or {}, "abc")
         return self.signal
 
     def facts(self, **more):
         positions, loss = {}, D(0)
         for s, q in self.position.items():
-            end = pieces.liquidation(q, self.average[s], D(2), D("0.01"))
+            mmr = self.contracts.get(s, self.contract).mmr or D("0.01")
+            end = pieces.liquidation(q, self.average[s], self.limits.leverage, mmr)
+            if self.limits.leverage == 1:  # a long without leverage has none
+                end = self.average[s] * (D("0.001") if q > 0 else 2)
             positions[s] = pieces.Position(q, self.average[s], self.price[s], end)
             loss += q * (self.price[s] - self.average[s])
+        held = self.position.items()
+        used = sum((abs(q) * self.average[s] for s, q in held), D(0)) / self.limits.leverage
         quotes = {s: live.Quote(p, p, self.now) for s, p in self.price.items()}
         contracts = {s: self.contracts.get(s, self.contract) for s in self.price}
         values = dict(
@@ -109,6 +114,8 @@ class World:
             unrealised=loss,
             deposits=D(0),
             complete=self.now,
+            available=max(self.wallet - used, D(0)),
+            identified=True,
         )
         return live.Facts(**{**values, **self.more, **more})
 
@@ -138,7 +145,7 @@ class World:
         self.count += 1
         stop = pieces.Stop(
             f"s{self.count}", symbol, -self.position[symbol], price, "StopLoss", "Full",
-            "LastPrice", True,
+            "LastPrice", self.position[symbol] < 0, True,
         )  # fmt: skip
         self.stops[symbol] = stop
 
@@ -372,6 +379,56 @@ def test_opposite_holdings_without_a_position_wait_until_new_risk_is_allowed():
     assert not [a for a in w.alerts if a.urgent]
 
 
+def half_done():
+    """D turns from +1 to short: the first piece is out, the second still to come."""
+    w = World().hold(d=1)
+    w.goal(d={X: -0.4})
+    [first] = sends(w.look())
+    assert first.quantity == -1 and first.reduce_only
+    return w, first
+
+
+@pytest.mark.parametrize("why", ["nothing", "lost", "missing", "unread", "stream", "unproven"])
+def test_a_stop_between_two_pieces_ends_the_rest_even_when_it_is_over(why):
+    w, first = half_done()
+    signal = w.signal
+    if why == "lost":
+        w.desk.lose(first.id)  # found again before anybody looked
+    w.trade(first.id, X, first.quantity)
+    w.desk.finish(first.id, first.quantity)
+    if why == "missing":
+        w.signal = targets.Missing("stopped")
+        w.look()
+        w.signal = signal
+    elif why == "unread":
+        w.look(answered=False)
+    elif why == "stream":
+        w.look(stream=False)
+    elif why == "unproven":
+        w.state.watch[Y] = live.Watch(w.now)
+        w.desk.journal.own("y", "R")
+        w.trade("y", Y, D(1))
+        w.look()
+        w.protect(Y, D(80))
+    if why == "nothing":
+        [second] = w.run()
+        assert second.quantity == D("-0.5") and not second.reduce_only
+        return
+    w.restart(w.now - HOUR)  # stays that way
+    w.goal(r={Y: 0.1} if why == "unproven" else {}, d={X: -0.4})
+    assert not [a for a in w.run() if a.symbol == X] and w.held() == (0, 0)
+    w.later()
+    w.goal(r={Y: 0.1} if why == "unproven" else {}, d={X: -0.4})
+    assert [a.quantity for a in w.run() if a.symbol == X] == [D("-0.5")]  # a new decision
+
+
+def test_a_stop_while_the_first_piece_is_out_ends_the_rest_too():
+    w, first = half_done()
+    w.look(stream=False)
+    w.carry_out([first])
+    assert not w.run() and w.state.skipped[-1][-1] == "the private stream is down"
+
+
 # --- limits (L7) ----------------------------------------------------------------------------
 
 
@@ -426,6 +483,63 @@ def test_margin_is_checked_with_the_fee(fee, count):
     assert count or w.state.skipped[-1][-1] == "margin"
 
 
+def test_a_withdrawal_leaves_no_room_for_new_risk_but_for_reductions():
+    w = World()
+    w.wallet -= 249
+    w.more = dict(deposits=D(-249))
+    w.goal(d={X: 0.5})
+    assert not w.run() and not w.desk.trouble
+    assert w.state.skipped[-1][-1] == "available margin"
+    w.later()
+    w.goal(d={X: 0.5})
+    w.more = dict(deposits=D(-249), available=D(250))  # it cannot be more than the wallet
+    assert not w.run()
+    w = World().hold(d=1)
+    w.wallet -= 199
+    w.more = dict(deposits=D(-199), available=D(0))
+    w.goal()
+    assert [a.quantity for a in w.run()] == [-1]
+
+
+@pytest.mark.parametrize("free", [None, D(-1), D("NaN")])
+def test_an_unknown_available_margin_stops_new_risk_only(free):
+    w = World().hold(d=1)
+    w.more = dict(available=free)
+    w.goal(d={X: weight(1), Y: 0.5})
+    assert not w.run() and w.desk.halts("D") == ["the available margin is unknown"]
+    w.later()
+    w.goal()
+    assert [a.quantity for a in w.run()] == [-1]
+
+
+def test_the_available_margin_is_enough_at_exactly_the_needed_value():
+    for free, count in ((D("30.12"), 1), (D("30.11"), 0)):  # 60 / 2 and twice 0.1 % of 60
+        w = World()
+        w.more = dict(available=free)
+        w.goal(d={X: 0.5})
+        assert len(w.run()) == count
+
+
+def test_a_deposit_does_not_make_the_orders_larger():
+    sizes = []
+    for extra in (0, 1000):
+        w = World(exposure=D(9))
+        w.wallet += extra
+        w.more = dict(deposits=D(extra))
+        w.goal(d={X: 0.5})
+        sizes.append([a.quantity for a in w.run()])
+        w.later()
+        w.goal(d={X: 5})  # 625 USDT, more than twice the 250 of the books
+        assert not w.run() and w.state.skipped[-1][-1] == "margin"
+    assert sizes[0] == sizes[1] == [D("0.6")]
+
+
+@pytest.mark.parametrize("shares", [("0.6", "0.6"), ("0.5", "0.4"), ("-0.5", "1.5")])
+def test_the_shares_of_the_daily_limit_make_a_whole(shares):
+    with pytest.raises(rules.Hold):
+        limits(shares=dict(zip("RD", map(D, shares), strict=True)))
+
+
 # --- stops (L18, L19) -----------------------------------------------------------------------
 
 
@@ -475,13 +589,24 @@ def test_an_addition_below_the_entry_keeps_the_old_stop():
         dict(quantity=D(5)),
         dict(price=None),
         dict(price=D("79.99")),
+        dict(price=D("NaN")),
+        dict(rises=None),
+        dict(rises=True),
     ],
 )
 def test_only_a_proven_full_stop_protects(change):
     position = pieces.Position(D(5), D(100), D(100))
-    stop = pieces.Stop("s", X, D(-5), D(80), "StopLoss", "Full", "LastPrice", True)
+    stop = pieces.Stop("s", X, D(-5), D(80), "StopLoss", "Full", "LastPrice", False, True)
     assert pieces.covers(stop, position, D(80))
     assert not pieces.covers(dataclasses.replace(stop, **change), position, D(80))
+
+
+def test_a_stop_without_a_price_does_not_protect_a_short():
+    position = pieces.Position(D(-5), D(100), D(100))
+    stop = pieces.Stop("s", X, D(5), D(120), "StopLoss", "Full", "LastPrice", True, True)
+    assert pieces.covers(stop, position, D(120))
+    for price in (D(0), D(-1)):
+        assert not pieces.covers(dataclasses.replace(stop, price=price), position, D(120))
 
 
 def unprotected(quantity=1):
@@ -527,6 +652,151 @@ def test_the_clock_of_an_unprotected_position():
     out = w.look()
     assert [a for a in out if isinstance(a, live.Ask)]  # looking goes on every 5 s
     assert not [a for a in out if isinstance(a, live.Alert) and X in a.text]
+
+
+def changes(actions):
+    return [a.price for a in actions if isinstance(a, live.SetStop)]
+
+
+def test_a_better_entry_price_does_not_loosen_the_attached_stop():
+    w = World()
+    w.goal(d={X: 0.5})
+    [order] = sends(w.look())
+    assert order.stop == 80
+    w.trade(order.id, X, order.quantity, price=99)
+    w.desk.finish(order.id, order.quantity)
+    w.restart(w.now - HOUR)
+    w.price[X] = D(99)
+    out = w.look()  # the stop is not shown
+    assert changes(out) == [D(80)]  # not 79.20
+    assert X in w.state.watch  # having asked for it proves nothing
+    w.protect(X, D("79.2"))
+    w.look()
+    assert X in w.state.watch
+    w.protect(X, D(80))
+    w.look()
+    assert X not in w.state.watch
+
+
+def test_a_worse_entry_price_brings_the_stop_closer():
+    w = World()
+    w.goal(d={X: -0.5})
+    [order] = sends(w.look())
+    w.trade(order.id, X, order.quantity, price=99)
+    w.desk.finish(order.id, order.quantity)
+    assert order.stop == 120 and changes(w.look()) == [D("118.8")]
+
+
+def test_a_repair_is_not_looser_than_a_closer_stop_that_was_asked_for():
+    w = World().hold(r=1)
+    w.price[X] = D(140)
+    w.goal(d={X: weight(0.5, 140)})
+    [closer] = changes(w.look())
+    w.stops.clear()  # whatever became of it
+    w.now += 5000
+    assert closer > 80 and changes(w.look()) == [closer]
+    w.now += 5000
+    w.price[X] = D(90)  # below it: only the one that is needed can still be set
+    assert changes(w.look()) == [D(80)]
+
+
+@pytest.mark.parametrize(
+    "quantity, price", [(-1, 0), (-1, "-5"), (-1, 99), (-1, 100), (1, 101), (1, 100)]
+)
+def test_a_stop_that_cannot_be_true_protects_nothing(quantity, price):
+    w = World().hold(r=quantity)
+    w.protect(X, D(price))
+    w.moves = False
+    w.goal(d={Y: 0.5})
+    start, out = w.now, w.look()
+    assert not sends(out) and X in w.state.watch
+    assert [a for a in out if isinstance(a, live.Ask)]
+    assert all(80 <= p <= 120 for p in changes(out))
+    w.now = start + 29_999
+    assert not sends(w.look())
+    w.now = start + 30_000
+    assert urgent(w.look()) == [-quantity]
+
+
+def test_a_stop_that_is_firing_is_neither_changed_nor_overtaken():
+    w = World().hold(r=1)
+    w.goal()
+    w.look()
+    w.price[X] = D("79.9")
+    out = w.look()
+    assert not sends(out) and not changes(out) and X in w.state.watch
+    w.trade(w.stops[X].id, X, D(-1))
+    w.look()
+    assert w.held() == (0, 0) and len(w.desk.journal.stops()) == 1
+
+
+@pytest.mark.parametrize("price, wait", [(70, 0), (100, 30_000)])
+def test_a_reduction_and_a_stop_change_never_leave_together(price, wait):
+    w = unprotected()
+    w.price[X] = D(price)
+    if wait:
+        w.look()
+        w.now += wait
+    out = w.look()
+    assert urgent(out) == [-1] and not changes(out)
+    kinds = [type(a) for a in out if not isinstance(a, live.Alert)]
+    assert kinds == [live.Ask, live.Send]
+
+
+def test_the_stop_is_set_again_only_for_what_the_reduction_left():
+    w = unprotected(2)
+    w.look()
+    w.now += 30_000
+    [order] = sends(w.look())
+    w.now += 1000
+    w.trade(order.id, X, D(-1))
+    assert not changes(w.look())  # not over yet
+    w.desk.finish(order.id, D(-1))
+    out = w.look()
+    assert changes(out) == [D(80)] and not sends(out)
+    w.now += 4000  # still not proven: the rest goes too, without a stop change beside it
+    out = w.look()
+    assert urgent(out) == [-1] and not changes(out)
+
+
+def test_after_a_slow_reduction_the_rest_is_reduced_too():
+    w = unprotected(2)
+    w.price[X] = D(79)
+    [order] = sends(w.look())  # at once, the needed stop is already passed
+    w.price[X] = D(100)
+    w.trade(order.id, X, D(-1))
+    w.now += 5000
+    out = w.look()
+    assert [a for a in out if isinstance(a, live.Ask)] and not (changes(out) or sends(out))
+    w.now += 1000
+    w.desk.finish(order.id, D(-1))
+    out = w.look()  # begun once, an emergency is brought to its end (L20-5)
+    assert urgent(out) == [-1] and not changes(out)
+
+
+def test_a_clean_up_of_an_unprotected_position_sends_no_stop_change():
+    w = unprotected()
+    w.desk.clean([X], "test")
+    out = w.look()
+    assert urgent(out) == [-1] and not changes(out)
+
+
+def test_an_account_that_may_be_another_one_is_never_traded():
+    w = World().hold(r=1)
+    w.more = dict(identified=False)
+    w.stops.clear()
+    w.goal(r={})
+    w.run(steps=40, every=5000)
+    assert not w.sent and any(a.urgent for a in w.alerts)
+
+
+def test_an_estimate_needs_a_known_contract_and_a_quantity():
+    w = World().hold(r=1)
+    w.more = dict(answered=False, contracts={})
+    assert not w.run(steps=40, every=5000)
+    w = World().hold(r="0.8", d="-0.8")
+    w.more = dict(answered=False)
+    assert not w.run(steps=40, every=5000)
 
 
 def test_neither_a_restart_nor_another_fill_gives_more_time():
@@ -919,6 +1189,51 @@ def test_a_long_break_is_counted_from_the_last_good_hour():
     assert not w.run() and w.held() == (0, 0)  # and stays out this week
 
 
+@pytest.mark.parametrize("hours, cleaned", [(2, False), (3, True), (5, True)])
+def test_a_break_that_nobody_saw_is_counted_before_the_new_target(hours, cleaned):
+    w = World(outage=2).hold(r=1)
+    w.goal(r={X: weight(1)})
+    w.look()
+    w.later(hours)  # the program was off, and the first thing it sees is a good target
+    w.restart(w.now)
+    w.goal(r={X: weight(1)})
+    sent = w.run()
+    assert [a.quantity for a in sent] == ([D(-1)] if cleaned else [])
+    assert all(a.id.startswith("dA-") for a in sent)
+    assert not w.state.clearing and w.desk.missed() == 0
+
+
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("filled", ["0.5", "0"])
+def test_a_clean_up_waits_for_an_order_without_an_answer(back, filled):
+    w = World(outage=1)
+    w.goal(d={X: 0.5})
+    [order] = sends(w.look())
+    w.desk.lose(order.id)
+    w.later(minute=11)
+    w.signal = targets.Missing("stopped")
+    assert not w.run() and w.state.clearing  # nothing is held, but something may come
+    w.restart()
+    w.later()
+    if back:
+        w.goal(d={Y: 0.5})
+        assert not w.run()
+    if D(filled):
+        w.trade(order.id, X, D(filled))
+        w.protect(X, D(80))
+    w.desk.finish(order.id, D(filled))
+    w.later()
+    if back:
+        w.goal(d={X: 0.5})
+    sent = w.run()
+    if D(filled):
+        assert sent[0].quantity == D("-0.5") and sent[0].id.startswith("dA-")
+        assert len(sent) == 1 and w.held() == (0, 0)  # and X stays out this week
+    else:
+        assert [a.quantity for a in sent] == ([D("0.6")] if back else [])
+    assert not w.state.clearing
+
+
 def test_without_a_limit_a_long_break_keeps_the_protected_position():
     w = World(outage=None).hold(r=1)
     w.signal = targets.Missing("stopped")
@@ -1009,23 +1324,92 @@ def test_the_drawdown_limit_lasts_until_the_user_resumes(action):
     assert state.peak == now and state.best == 250  # the record keeps its own highest value
 
 
+END = live.hour_ms(MONDAY + 1 + 26 * 168)
+
+
+def result(**change):
+    """What tools/d121_verdict.py returns, as far as it matters here."""
+    body = {
+        "campaign": "abc",
+        "from": feeds.stamp(MONDAY + 1),
+        "to": feeds.stamp(MONDAY + 1 + 26 * 168),
+        "record_sha256": "a" * 64,
+        "verdict": "PASS",
+        "yearly_return": 0.2,
+    }
+    return {**body, **change}
+
+
+def risk(w):
+    """What the desk sends for a target of new risk in this hour."""
+    w.goal(d={X: 0.5})
+    return w.run()
+
+
 def test_the_verdict_hour_stops_new_risk_until_a_verdict_and_a_decision():
-    end = live.hour_ms(MONDAY + 1 + 26 * 168)
-    for now, verdict, waits in (
-        (end - 1, "", False),
-        (end, "", True),
-        (end, "PASS", True),
-        (end + HOUR, "PASS", False),
-        (end + HOUR, "", True),
-    ):
-        w = World(now=now)
-        if verdict:
-            w.desk.accept_verdict(MONDAY, verdict)
-        w.look()
-        assert ("waiting for the verdict" in w.desk.halts("D")) is waits
-    for start, verdict in ((MONDAY, "UNDECIDED"), (MONDAY + 168, "PASS")):
-        with pytest.raises(rules.Hold):
-            w.desk.accept_verdict(start, verdict)
+    assert risk(World(now=END - live.HOUR + 60_000))
+    assert not risk(World(now=END))
+    w = World(now=END + HOUR)
+    assert not risk(w)  # no verdict yet
+    w.desk.hear_verdict(result(), w.now)
+    assert not risk(w)  # a pass alone does not go on
+    w.desk.go_on("a" * 64, w.now)
+    w.restart(w.now - HOUR)
+    assert risk(w)
+
+
+@pytest.mark.parametrize("verdict", ["FAIL", "UNDECIDED"])
+def test_only_a_pass_can_lift_the_stop_at_the_verdict(verdict):
+    w = World(now=END + HOUR)
+    w.desk.hear_verdict(result(verdict=verdict), w.now)
+    with pytest.raises(rules.Hold):
+        w.desk.go_on("a" * 64, w.now)
+    w.restart(w.now - HOUR)
+    with pytest.raises(rules.Hold, match="another verdict"):
+        w.desk.hear_verdict(result(), w.now)  # the first one stays
+    w.state.decided = "a" * 64
+    assert not risk(w) and "waiting for the verdict" in w.desk.halts("D")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"campaign": "other"},  # with the same start
+        {"from": feeds.stamp(MONDAY + 169)},
+        {"to": feeds.stamp(MONDAY + 26 * 168)},
+        {"record_sha256": ""},
+        {"record_sha256": None},
+        {"verdict": "pass"},
+        {"verdict": ""},
+    ],
+)
+def test_a_verdict_that_is_not_of_this_campaign_is_refused(change):
+    w = World(now=END + HOUR)
+    with pytest.raises(rules.Hold):
+        w.desk.hear_verdict(result(**change), w.now)
+    with pytest.raises(rules.Hold):
+        w.desk.go_on("a" * 64, w.now)
+    assert not w.state.verdict and not risk(w)
+
+
+def test_nothing_about_the_verdict_can_be_approved_in_advance():
+    w = World(now=END + HOUR - 1)
+    with pytest.raises(rules.Hold, match="cannot be judged yet"):
+        w.desk.hear_verdict(result(), w.now)
+    with pytest.raises(rules.Hold):
+        w.desk.go_on("a" * 64, w.now)
+    w.now += 1
+    w.desk.hear_verdict(result(), w.now)
+    with pytest.raises(rules.Hold, match="another verdict"):
+        w.desk.go_on("b" * 64, w.now)  # a decision about something else
+    assert not risk(w)
+
+
+def test_targets_of_another_campaign_are_not_used():
+    w = World()
+    w.goal(d={X: 0.5})
+    w.signal = dataclasses.replace(w.signal, campaign="other")
+    assert not w.run() and "no targets" in w.desk.halts("D")
 
 
 def stopped(w, orders):
@@ -1149,6 +1533,49 @@ def test_an_execution_of_a_stranger_is_never_shared_out():
     assert any("belongs to no order" in a.text and a.urgent for a in w.alerts)
 
 
+def test_an_execution_of_another_contract_is_not_booked():
+    w = World()
+    w.goal(d={X: 0.5})
+    [order] = sends(w.look())
+    fill = w.trade(order.id, Y, order.quantity)
+    w.desk.record(fill, w.now)
+    w.desk.finish(order.id, order.quantity)
+    assert w.held(Y) == (0, 0) == w.held() and w.desk.pending(X)  # the order is not over
+    w.restart(w.now - HOUR)
+    out = w.look()
+    assert any("XUSDT" in a.text and "YUSDT" in a.text and a.urgent for a in alerts(out))
+    assert w.desk.trouble and not w.run()
+
+
+@pytest.mark.parametrize("kind", ["stop", "known stop", "emergency"])
+def test_an_account_order_of_another_contract_is_not_booked_either(kind):
+    w = World().hold(r=2)
+    w.goal()
+    w.look()
+    order = w.stops[X].id
+    if kind == "known stop":
+        w.trade(order, X, D(-1))
+    if kind == "emergency":
+        w.stops.clear()
+        w.look()
+        w.now += 30_000
+        [send] = sends(w.look())
+        order = send.id
+    held = w.held()
+    w.trade(order, Y, D(-1))
+    assert w.held() == held and w.held(Y) == (0, 0)
+    w.look()
+    assert any("YUSDT" in text for text in w.desk.trouble)
+    with pytest.raises(rules.Hold):
+        j = book(1)
+        stop_event(j)
+        j.add_fill(ledger.Fill("z", 9, 9, Y, "stop", D(-1), D(80), D(0)))
+
+
+def alerts(actions):
+    return [a for a in actions if isinstance(a, live.Alert)]
+
+
 def test_an_order_cannot_be_filled_beyond_itself():
     w = World()
     w.goal(d={X: 0.5})
@@ -1177,10 +1604,14 @@ def paper(weeks=2, seed=1, start=MONDAY):
     return rows
 
 
+TOP = [X, Y, *(f"C{i}USDT" for i in range(8))]
+
+
 def record(base, hour, week=None, start=MONDAY):
     rows = {h: r for h, r in base.items() if h < hour}
     monday = targets.week_of(hour)
-    week = {"hour": monday, "factor": 1.5, "weights": {X: 0.2}} if week is None else week
+    if week is None:
+        week = {"hour": monday, "factor": 1.5, "top": TOP, "weights": {X: 0.2}}
     return targets.Record("registered", "abc", start, week, rows)
 
 
@@ -1304,6 +1735,136 @@ def test_rows_that_do_not_belong_to_the_hour_give_no_targets():
             targets.read(status(now), bad, MONDAY, now)
 
 
+def spoil(**change):
+    """A weekly decision with something wrong in it; None takes the entry away."""
+    week = {"hour": MONDAY, "factor": 1.5, "top": TOP, "weights": {X: 0.2}, **change}
+    return {k: v for k, v in week.items() if v is not None}
+
+
+@pytest.mark.parametrize(
+    "week",
+    [
+        *(spoil(factor=f) for f in (None, "1.5", True, 0.49, 2.01, float("nan"), float("inf"))),
+        *(spoil(top=t) for t in (None, 5, TOP[:9], [X] * 10)),
+        *(spoil(weights=w) for w in (None, [X], {"ZUSDT": 0.1}, {X: 0}, {X: -0.1}, {X: 0.2501})),
+        *(spoil(weights=w) for w in ({X: "0.2"}, {X: True}, {X: float("nan")})),
+        spoil(weights=dict.fromkeys(TOP[:4], 0.1)),
+        ["hour"],
+        "text",
+        7,
+    ],
+)
+def test_a_damaged_weekly_decision_gives_no_targets(week):
+    hour = MONDAY + 30
+    now, base = live.hour_ms(hour) + 5000, paper()(0)
+    with pytest.raises(targets.Missing) as missing:
+        targets.read(status(now), record(base, hour, week), MONDAY, now)
+    assert not missing.value.waiting
+
+
+@pytest.mark.parametrize("factor", [0.5, 2.0])
+def test_the_edges_of_the_weekly_factor_are_valid(factor):
+    hour = MONDAY + 30
+    now, week = live.hour_ms(hour) + 5000, spoil(factor=factor, weights={X: factor / 6})
+    assert targets.read(status(now), record(paper()(0), hour, week), MONDAY, now).strength
+
+
+@pytest.mark.parametrize(
+    "row", [[0, 0, 0], [0] * 5, [], None, 3, "0000", ["0"] * 4, [True] * 4, [float("nan")] * 4]
+)
+def test_a_damaged_hourly_row_gives_no_targets(row):
+    hour = MONDAY + 30
+    now, base = live.hour_ms(hour) + 5000, paper()(0)
+    base[MONDAY + 7] = row
+    with pytest.raises(targets.Missing) as missing:
+        targets.read(status(now), record(base, hour), MONDAY, now)
+    assert not missing.value.waiting
+
+
+@pytest.mark.parametrize(
+    "change",
+    [dict(base=None), dict(base=[1]), dict(at=5), dict(at="2027-01-04T01:00:00"), dict(hour=None)],
+)
+def test_a_damaged_status_gives_no_targets(change):
+    hour = MONDAY + 30
+    now, base = live.hour_ms(hour) + 5000, paper()(0)
+    for shown in ({**status(now), **change}, [], None, "x"):
+        with pytest.raises(targets.Missing) as missing:
+            targets.read(shown, record(base, hour), MONDAY, now)
+        assert not missing.value.waiting
+
+
+def test_a_recorder_that_fell_behind_is_not_just_working():
+    hour = MONDAY + 30
+    now, base = live.hour_ms(hour) + 5000, paper()(0)
+    late = feeds.stamp(hour - 2)
+    cases = [
+        (status(now, hour=late), record(base, hour)),
+        (status(now, base={"settled": late}), record(base, hour)),
+        (status(now, base={"status": "late", "settled": late}), record(base, hour)),
+        (status(now), record(base, hour - 2)),
+        (status(now), dataclasses.replace(record(base, hour), week=None)),
+    ]
+    for shown, rows in cases:
+        with pytest.raises(targets.Missing) as missing:
+            targets.read(shown, rows, MONDAY, now)
+        assert not missing.value.waiting
+    first = live.hour_ms(MONDAY + 1) + 5000
+    with pytest.raises(targets.Missing) as missing:  # nothing exists before the first hour
+        shown = status(first, base={"status": "waiting", "settled": None})
+        targets.read(shown, record(base, MONDAY), MONDAY, first)
+    assert missing.value.waiting
+
+
+def test_only_real_numbers_and_times_with_a_zone_count():
+    assert all(map(targets.number, (0, 1, -0.5)))
+    assert not any(map(targets.number, (True, False, "1", None, float("nan"), float("inf"), [1])))
+    hour = MONDAY + 30
+    now, base = live.hour_ms(hour) + 5000, paper()(0)
+    local = feeds.datetime.fromtimestamp((now - 1000) / 1000).isoformat()  # right, but unmarked
+    with pytest.raises(targets.Missing):
+        targets.read(status(now, at=local), record(base, hour), MONDAY, now)
+
+
+def files(folder, now, hour, base="[0,0,0,0]", week=None):
+    store = feeds.Store(folder / "inputs.sqlite")
+    store.bind(feeds.Identity("registered", "abc", MONDAY, "pool", "key"))
+    week = json.dumps(spoil()) if week is None else week
+    store.add("weeks", 1, [(MONDAY, week)])
+    store.add("base", 1, [(h, "[0,0,0,0]") for h in range(MONDAY, hour - 1)])
+    store.add("base", 1, [(hour - 1, base)])
+    store.db.close()
+    (folder / "status.json").write_text(json.dumps(status(now)), "utf-8")
+    return folder / "status.json", folder / "inputs.sqlite"
+
+
+def test_good_files_give_targets(tmp_path):
+    now, hour = live.hour_ms(MONDAY + 1) + 5000, MONDAY + 1
+    got = targets.signal(*files(tmp_path, now, hour), MONDAY, now)
+    assert isinstance(got, targets.Targets) and (got.campaign, got.strength) == ("abc", {X: 0.2})
+
+
+@pytest.mark.parametrize("damage", ["week", "base", "status", "gone", "rubbish"])
+def test_damaged_files_warn_and_protection_goes_on(tmp_path, damage):
+    w = unprotected()
+    hour = feeds.hour_of(w.now)
+    bad = {damage: "{"} if damage in ("week", "base") else {}
+    shown, inputs = files(tmp_path, w.now, hour, **bad)
+    if damage == "status":
+        shown.write_text("{", "utf-8")
+    elif damage == "gone":
+        shown.unlink()
+    elif damage == "rubbish":
+        inputs.write_bytes(b"not a database" * 100)
+    got = targets.signal(shown, inputs, MONDAY, w.now)
+    assert isinstance(got, targets.Missing) and not got.waiting
+    w.signal = got
+    out = w.look()
+    assert changes(out) == [D(80)] and any("no targets" in a.text for a in alerts(out))
+    w.now += 30_000
+    assert urgent(w.look()) == [-1]
+
+
 def test_the_recorder_file_is_only_read(tmp_path):
     path = tmp_path / "inputs.sqlite"
     store = feeds.Store(path)
@@ -1414,7 +1975,7 @@ def test_limits_have_no_default():
 def test_the_first_activation_needs_a_monday_and_the_whole_capital():
     for first, wallet in ((MONDAY + 1, 250), (MONDAY - 168, 250), (MONDAY, "249.99")):
         with pytest.raises(rules.Hold):
-            live.State.begin(D(250), D(0), MONDAY, first, D(wallet))
+            live.State.begin(D(250), D(0), "abc", MONDAY, first, D(wallet))
     w = World()
     w.wallet = D(100)  # a loss later does not keep the desk from working
     w.desk.state.base_wallet = D(100)

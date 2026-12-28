@@ -7,7 +7,7 @@ values (K1-K12) are undecided, so `Limits` has no defaults. Times are UTC millis
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import dataclass, field, fields, is_dataclass, replace
 from decimal import Decimal
 from typing import Any, Self
 
@@ -27,6 +27,9 @@ REDUCE = 30_000  # unprotected for this long: get out
 ESCALATE = 60_000
 REPEAT = 60_000  # between two identical warnings
 CLOSER = "the stop has to move closer to the real entry price"
+UNEQUAL = "the books do not match"
+DIFFERENT = ": the books and the exchange hold different quantities"
+BEYOND = "the market already stands beyond a stop that is still open"
 JUDGED = 26 * targets.WEEK
 ORDER = (pieces.SAFE, pieces.EXIT_UP, pieces.ADD_DOWN, pieces.ADD)  # what goes first
 
@@ -70,7 +73,12 @@ class Limits:
             and self.daily_basis in ("initial", "day")
             and self.on_fall in ("keep", "clean")
             and (self.outage is None or self.outage > 0)
-            and (self.shares is None or set(self.shares) == set(ledger.STRATEGIES))
+            and (
+                self.shares is None
+                or set(self.shares) == set(ledger.STRATEGIES)
+                and all(0 <= s <= 1 for s in self.shares.values())
+                and sum(self.shares.values()) == 1
+            )
             and (self.rest is None or min(self.rest.count, self.rest.gap, self.rest.length) > 0)
             and self.fee >= 0
             and self.quote_age > 0
@@ -113,6 +121,8 @@ class Facts:
     unrealised: Decimal
     deposits: Decimal  # net, since the activation
     complete: int  # executions and settlements are known up to here
+    available: Decimal | None  # free for new orders by the exchange's own answer; None: unknown
+    identified: bool  # account, environment and contracts were proven to be the right ones
     stream: bool = True
     clock: bool = True
     modes: bool = True  # one-way and isolated
@@ -161,6 +171,7 @@ class Order:
     symbol: str
     quantity: Decimal
     kind: str
+    stop: Decimal | None = None  # the stop that was asked for with it, which proves nothing yet
     final: Decimal | None = None  # what the exchange says was filled when it ended
     lost: bool = False  # no answer: it may still exist
 
@@ -187,11 +198,13 @@ class Watch:
     asked: int = 0
     warned: bool = False
     urgent: bool = False
+    again: bool = False  # a reduction went out: look at what is left as soon as it has ended
 
 
 @dataclass
 class State:
     journal: ledger.Journal
+    campaign: str  # the merge that registered the paper record
     start: int  # of the campaign
     first: int  # the Monday 00:00 whose decision is the first live one
     good: int  # last hour with valid targets
@@ -207,35 +220,45 @@ class State:
     needed: dict[str, Decimal] = field(default_factory=dict)  # the stop each position must have
     moving: dict[str, Decimal] = field(default_factory=dict)  # a closer stop before an addition
     moved: dict[str, int] = field(default_factory=dict)
+    closest: dict[str, Decimal] = field(default_factory=dict)  # asked for while it was held
     stop_ids: dict[str, str] = field(default_factory=dict)
     watch: dict[str, Watch] = field(default_factory=dict)
     reduced: dict[str, int] = field(default_factory=dict)  # last reduction of the account
     warned: dict[str, int] = field(default_factory=dict)
     cleaning: list[str] = field(default_factory=list)
     clean_reason: str = ""
-    outage_done: bool = False
+    clearing: bool = False  # everything has to go, also what an open order may still bring
     daily: dict[str, int] = field(default_factory=dict)  # account, R or D -> day it stopped
     peak: Decimal = ZERO  # for the limit; a confirmed resume moves it
     best: Decimal = ZERO  # for the record
     fallen: bool = False
     fall_version: int = 0
-    verdict: str = ""
-    strange: list[str] = field(default_factory=list)
+    verdict: dict[str, str] = field(default_factory=dict)  # the first valid result
+    decided: str = ""  # the record behind the verdict after which the user went on
+    strange: dict[str, str] = field(default_factory=dict)  # execution -> why it is not booked
     skipped: list[list[str]] = field(default_factory=list)
     corrections: list[dict[str, str]] = field(default_factory=list)
     reopened: dict[str, dict[str, str]] = field(default_factory=dict)
 
     @classmethod
     def begin(
-        cls, capital: Decimal, rounding: Decimal, start: int, first: int, wallet: Decimal
+        cls,
+        capital: Decimal,
+        rounding: Decimal,
+        campaign: str,
+        start: int,
+        first: int,
+        wallet: Decimal,
     ) -> Self:
         """A new account. `first` is fixed here once and never moves again."""
         if first < start or (first - start) % targets.WEEK:
             raise rules.Hold("the first live decision is a Monday of the campaign")
+        if not campaign:
+            raise rules.Hold("the campaign is unknown")
         if wallet < capital:
             raise rules.Hold("the account holds less than the capital")
         journal = ledger.Journal(capital, rounding)
-        return cls(journal, start, first, first, wallet, peak=capital, best=capital)
+        return cls(journal, campaign, start, first, first, wallet, peak=capital, best=capital)
 
 
 KINDS = {
@@ -326,14 +349,17 @@ class Desk:
     def record(self, fill: ledger.Fill, now: int) -> None:
         """Book one execution. A stop's fill opens an account event; a stranger's is not shared."""
         state, journal = self.state, self.journal
-        if fill.order not in journal.owners:
-            if state.stop_ids.get(fill.order) != fill.symbol:
-                if fill.id not in state.strange:
-                    state.strange.append(fill.id)
-                return
+        owned, expected = fill.order in journal.owners, self._contract_of(fill.order)
+        if expected != fill.symbol and not (owned and expected is None):
+            state.strange[fill.id] = (
+                "belongs to no order of ours"
+                if expected is None
+                else f"is of {fill.symbol} but its order is of {expected}"
+            )
+            return
+        if not owned:
             journal.own(fill.order, journal.begin(fill.symbol, ledger.STOP).id, ledger.STOP)
-        if fill.id in state.strange:
-            state.strange.remove(fill.id)
+        state.strange.pop(fill.id, None)
         known = state.orders.get(fill.order)
         if known is not None and fill.id not in journal.fills:
             total = journal.filled(fill.order) + fill.quantity
@@ -352,11 +378,22 @@ class Desk:
         if not net or net * turned < 0:
             state.needed.pop(fill.symbol, None)
             state.moving.pop(fill.symbol, None)
+            state.closest.pop(fill.symbol, None)
         if not net:
             state.watch.pop(fill.symbol, None)
         else:
+            if known is not None and known.stop is not None and net * fill.quantity > 0:
+                old = state.needed.get(fill.symbol)  # a better entry price never loosens it
+                state.needed[fill.symbol] = pieces.tighter(net, known.stop, old)
             seen = fill.at if fill.at < self.started else now
             state.watch.setdefault(fill.symbol, Watch(seen))
+
+    def _contract_of(self, order: str) -> str | None:
+        """The contract that an order of ours was made for."""
+        if order in self.state.orders:
+            return self.state.orders[order].symbol
+        event = self.journal.events.get(self.journal.owners.get(order, ""))
+        return event.symbol if event else self.state.stop_ids.get(order)
 
     def settle(self, funding: ledger.Funding) -> None:
         self.journal.add_funding(funding)
@@ -372,9 +409,14 @@ class Desk:
         known.final, known.lost = filled, False
 
     def lose(self, order: str) -> None:
-        """No answer. It is not sent again and stays reserved until the exchange explains it."""
+        """No answer. It is not sent again and stays reserved until the exchange explains it.
+
+        That stops all new risk (L13), so no order that is half done goes on afterwards either.
+        """
         if self.state.orders[order].final is None:
             self.state.orders[order].lost = True
+            for ticket in self._halfway():
+                self._close(ticket, "an order had no answer")
 
     def pending(self, symbol: str | None = None) -> list[Order]:
         return [
@@ -401,11 +443,48 @@ class Desk:
         state.fallen, state.peak = False, now
         state.fall_version += 1
 
-    def accept_verdict(self, campaign_start: int, verdict: str) -> None:
-        """K8: a valid verdict of the same campaign together with the user's decision."""
-        if campaign_start != self.state.start or verdict not in ("PASS", "FAIL"):
-            raise rules.Hold("this is not a valid verdict of this campaign")
-        self.state.verdict = verdict
+    def hear_verdict(self, result: Mapping[str, Any], now: int) -> None:
+        """K8: keep the first valid result of d121_verdict.py. It changes nothing by itself."""
+        state, end = self.state, self._end()
+        about = {
+            "campaign": state.campaign,
+            "from": feeds.stamp(state.start + 1),
+            "to": feeds.stamp(state.start + 1 + JUDGED),
+        }
+        kept = {k: str(result.get(k)) for k in (*about, "record_sha256", "verdict")}
+        digest = kept["record_sha256"]
+        if {k: result.get(k) for k in about} != about:
+            raise rules.Hold("this verdict belongs to another campaign")
+        if now < end + HOUR:
+            raise rules.Hold("this campaign cannot be judged yet")
+        if len(digest) != 64 or set(digest) - set("0123456789abcdef"):
+            raise rules.Hold("this verdict does not name its record")
+        if kept["verdict"] not in ("PASS", "FAIL", "UNDECIDED"):
+            raise rules.Hold("this is not a verdict")
+        if state.verdict and state.verdict != kept:
+            raise rules.Hold("this campaign already has another verdict")
+        state.verdict = kept
+
+    def go_on(self, record_sha256: str, now: int) -> None:
+        """K8: the user's own decision, made for the passed verdict that was shown."""
+        verdict = self.state.verdict
+        if now < self._end() + HOUR or verdict.get("verdict") != "PASS":
+            raise rules.Hold("only a passed verdict lets the user go on")
+        if record_sha256 != verdict["record_sha256"]:
+            raise rules.Hold("this decision was made for another verdict")
+        self.state.decided = record_sha256
+
+    def _end(self) -> int:
+        return hour_ms(self.state.start + 1 + JUDGED)
+
+    def _unjudged(self) -> bool:
+        verdict = self.state.verdict
+        return self.now >= self._end() and not (
+            self.now >= self._end() + HOUR
+            and verdict.get("verdict") == "PASS"
+            and verdict.get("campaign") == self.state.campaign
+            and self.state.decided == verdict["record_sha256"]
+        )
 
     # one look
 
@@ -413,20 +492,32 @@ class Desk:
         self, now: int, facts: Facts, signal: targets.Targets | targets.Missing
     ) -> list[Action]:
         """Protection first, then account events, then at most one strategy order."""
+        if not facts.identified:  # whatever it says may be about another account
+            facts = replace(facts, answered=False)
         self.now, self.facts, self.out = now, facts, list[Action]()
         self.hour = feeds.hour_of(now)
         self.signal = signal
-        if isinstance(signal, targets.Targets) and signal.hour == self.hour:
-            self.state.good, self.state.outage_done = self.hour, False
-        elif isinstance(signal, targets.Targets):
-            self.signal = targets.Missing("the targets belong to another hour")
+        if isinstance(signal, targets.Targets):
+            if signal.campaign != self.state.campaign:
+                self.signal = targets.Missing("the targets belong to another campaign")
+            elif signal.hour != self.hour:
+                self.signal = targets.Missing("the targets belong to another hour")
+            else:
+                self._outage(self.hour - self.state.good - 1)  # windows that closed unseen
+                self.state.good = max(self.state.good, self.hour)
         self.trouble = self._compare()
         self._protect()
         self._events()
         self._measure()
         self._cleanups()
         self._trade()
-        return self.out
+        # A reduction of the account comes before any change of the stop of what will be left.
+        going = {
+            a.symbol
+            for a in self.out
+            if isinstance(a, Send) and self.journal.owners[a.id] not in ledger.STRATEGIES
+        }
+        return [a for a in self.out if not (isinstance(a, SetStop) and a.symbol in going)]
 
     def _warn(self, key: str, text: str, urgent: bool = False) -> None:
         last = self.state.warned.get(key)
@@ -442,14 +533,14 @@ class Desk:
     def _compare(self) -> list[str]:
         """L25-2. While an order is open its fills may still be on their way."""
         facts, state, out = self.facts, self.state, list(self.books.problems)
-        out += [f"execution {i} belongs to no order of ours" for i in state.strange]
+        out += [f"execution {i} {why}" for i, why in state.strange.items()]
         busy = {o.symbol for o in self.pending()}
         if not facts.answered:
             self._warn("answer", "the account did not answer", True)
             return [*out, "the account did not answer"]
         for symbol in sorted(set(self.books.net) | set(facts.positions)):
             if symbol not in busy and not self._matches(symbol):
-                out.append(f"{symbol}: the books and the exchange hold different quantities")
+                out.append(f"{symbol}{DIFFERENT}")
         if not out and not busy:
             averages = {s: p.average for s, p in facts.positions.items() if p.quantity}
             moved = facts.wallet - state.base_wallet - facts.deposits
@@ -507,11 +598,15 @@ class Desk:
         loose = edge  # a stop at this price still comes before the liquidation
         whole = [s for s in self.facts.stops if s.symbol == symbol]
         whole = [s for s in whole if pieces.covers(s, position, loose)]
+        found = [s.price for s in whole if pieces.covers(s, position, price) and s.price]
         for stop in whole:
             self.know_stop(stop.id, symbol)
-            if stop.price is not None and pieces.covers(stop, position, price):
-                state.needed[symbol] = pieces.tighter(net, stop.price, state.needed[symbol])
-        if any(pieces.covers(s, position, price) for s in whole):
+        quote = self._quote(symbol)
+        if quote is not None and any(pieces.passed(net, p, quote.last) for p in found):
+            return BEYOND  # it fires right now or is not what it seems
+        for p in found:
+            state.needed[symbol] = pieces.tighter(net, p, state.needed[symbol])
+        if found:
             return ""
         return CLOSER if whole else "no stop covers the whole position"
 
@@ -536,13 +631,31 @@ class Desk:
                 self.state.warned[f"stop {symbol}"] = self.now
                 self.out.append(Alert(f"{symbol} is still unprotected after 60 s: {why}", True))
             self._warn(f"stop {symbol}", f"{symbol}: {why}", True)
-            if elapsed >= REDUCE or self._too_late(symbol):
-                self._reduce(symbol, ledger.EMERGENCY)
-            if not watch.asked or self.now - watch.asked >= ASK:
-                watch.asked = self.now
+            # Look, then reduce, and only then a stop for what is left (L19-3).
+            reducing = any(
+                self.journal.owners[o.id] not in ledger.STRATEGIES for o in self.pending(symbol)
+            )
+            look = not watch.asked or self.now - watch.asked >= ASK
+            if look or (watch.again and not reducing):
+                look, watch.again, watch.asked = True, False, self.now
                 self.out.append(Ask(symbol))
-                if symbol in state.needed and self._matches(symbol) and not unsure:
-                    self.out.append(SetStop(symbol, state.needed[symbol]))
+            if elapsed >= REDUCE or (why != BEYOND and self._too_late(symbol)):
+                reducing = self._reduce(symbol, ledger.EMERGENCY) or reducing
+            if look and not (reducing or unsure or why == BEYOND):
+                price = self._repair(symbol)
+                if price is not None:
+                    self.out.append(SetStop(symbol, price))
+
+    def _repair(self, symbol: str) -> Decimal | None:
+        """The stop to ask for: never looser than one already asked for, never already passed."""
+        quote, net = self._quote(symbol), self.books.position(symbol)
+        needed = self.state.needed.get(symbol)
+        if needed is None or not self._matches(symbol):
+            return None
+        for price in (pieces.tighter(net, needed, self.state.closest.get(symbol)), needed):
+            if quote is None or not pieces.passed(net, price, quote.last):
+                return price
+        return None
 
     def _too_late(self, symbol: str) -> bool:
         """The stop this position needs has already been passed, so it cannot be placed."""
@@ -554,23 +667,27 @@ class Desk:
             and pieces.passed(self.books.position(symbol), needed, quote.last)
         )
 
-    def _reduce(self, symbol: str, kind: str) -> None:
-        """A reduce-only market order of the account for everything that is left."""
+    def _reduce(self, symbol: str, kind: str) -> bool:
+        """A reduce-only market order of the account for everything that is left. True if sent."""
+        if not self.facts.identified:
+            return False  # never into an account that may be another one
         mine = [o for o in self.pending(symbol) if o.id in self.journal.owners]
         if any(self.journal.owners[o.id] not in ledger.STRATEGIES for o in mine):
-            return  # the last one has to be explained first
+            return False  # the last one has to be explained first
         if self.now - self.state.reduced.get(symbol, self.now - ASK) < ASK:
-            return  # a refused order is not repeated at once
+            return False  # a refused order is not repeated at once
         net, contract = self.books.position(symbol), self.facts.contracts.get(symbol)
         position = self.facts.positions.get(symbol)
         size = abs(net)
         if self.facts.answered:  # never more than the exchange says is there
             there = position.quantity if position else ZERO
             size = min(size, abs(there)) if there * net > 0 else ZERO
+        elif contract is None:
+            return False  # an estimate from the books needs a proven contract at least
         if contract is not None and contract.spec.largest > 0:
             size = min(size, contract.spec.largest)
         if not size:
-            return
+            return False
         event, index = self.journal.begin(symbol, kind), 0
         while (name := pieces.order_id(self.env, "A", self.hour, index, symbol)) in (
             self.state.orders
@@ -582,6 +699,9 @@ class Desk:
         self.journal.own(name, event.id, kind)
         self._changed()
         self.out.append(Send(name, symbol, order.quantity, True, None))
+        if symbol in self.state.watch:
+            self.state.watch[symbol].again = True
+        return True
 
     # account events (L20)
 
@@ -636,16 +756,17 @@ class Desk:
         self.state.clean_reason = reason
 
     def _cleanups(self) -> None:
-        state, limit = self.state, self.limits.outage
+        state = self.state
         for symbol in self.books.symbols():
             contract = self.facts.contracts.get(symbol)
             if contract and contract.ends is not None and self.now >= contract.ends - HOUR:
                 self.clean([symbol], "delisting")
-        if state.fallen and self.limits.on_fall == "clean" and self.books.symbols():
-            self.clean(self.books.symbols(), "drawdown")
-        if limit is not None and self.missed() >= limit and not state.outage_done:
-            state.outage_done = True
-            self.clean(self.books.symbols(), "outage")
+        if state.fallen and self.limits.on_fall == "clean":
+            self._clear("drawdown")
+        if isinstance(self.signal, targets.Missing):
+            self._outage(self.missed())
+        if state.clearing:  # also what a late fill has brought since the last look
+            self.clean(self.books.symbols(), state.clean_reason)
         for symbol in list(state.cleaning):
             if symbol not in self.books.symbols() and not self.journal.open_event(symbol):
                 state.cleaning.remove(symbol)
@@ -653,6 +774,22 @@ class Desk:
                 if self.journal.open_event(symbol) is None:
                     self.journal.begin(symbol, ledger.CLEAN)
         self._events()
+        if not (self._unsettled() or state.cleaning or self.trouble):
+            state.clearing = False
+
+    def _unsettled(self) -> bool:
+        events = self.journal.events.values()
+        return bool(self.books.symbols() or self.pending() or any(e.closed is None for e in events))
+
+    def _clear(self, reason: str) -> None:
+        """Bring the whole account to nothing. It ends only when nothing can come any more."""
+        if self._unsettled() and not self.state.clearing:
+            self.state.clearing, self.state.clean_reason = True, reason
+
+    def _outage(self, hours: int) -> None:
+        """K10, once this many windows in a row have closed without targets."""
+        if self.limits.outage is not None and hours >= self.limits.outage:
+            self._clear("outage")
 
     def missed(self) -> int:
         """Hours in a row without targets. The current one counts once its window has passed."""
@@ -709,26 +846,26 @@ class Desk:
 
     def halts(self, strategy: str) -> list[str]:
         """Everything that forbids new risk now, whatever the symbol (L15)."""
-        state, day, end = self.state, self.now // DAY, hour_ms(self.state.start + 1 + JUDGED)
+        state, day = self.state, self.now // DAY
         checks = {
             "locked": state.activation != self.fingerprint or not state.activation,
             "paused by the user": state.paused,
             "the private stream is down": not self.facts.stream,
             "the clock is off": not self.facts.clock,
             "the account is not one-way and isolated": not self.facts.modes,
+            "the available margin is unknown": self._available() is None,
             "no targets": isinstance(self.signal, targets.Missing),
-            "the books do not match": bool(self.trouble),
+            UNEQUAL: bool(self.trouble),
             "an order has no answer": any(o.lost for o in state.orders.values()),
             "an account event is open": any(e.closed is None for e in self.journal.events.values()),
-            "a clean-up is running": bool(state.cleaning),
+            "a clean-up is running": bool(state.cleaning) or state.clearing,
             "a price is missing or old": self.equity is None,
             "the day's starting money is unknown": not self.day_known,
             "daily loss": state.daily.get("account") == day,
             "daily loss of the strategy": state.daily.get(strategy) == day,
             "drawdown": state.fallen,
             "resting after stops": self.resting(),
-            "waiting for the verdict": self.now >= end
-            and not (state.verdict and self.now >= end + HOUR),
+            "waiting for the verdict": self._unjudged(),
             "started inside this hour": self.started > hour_ms(self.hour),
         }
         return [name for name, true in checks.items() if true]
@@ -742,6 +879,10 @@ class Desk:
         for ticket in state.tickets:
             if ticket.hour != self.hour and not ticket.closed:
                 self._close(ticket, "the hour is over")
+        for ticket in self._halfway():
+            why = self._interrupted(ticket)
+            if why:
+                self._close(ticket, why)
         if isinstance(self.signal, targets.Missing):
             if not self.signal.waiting or self.now - hour_ms(self.hour) >= WINDOW:
                 self._warn("targets", f"no targets: {self.signal}", True)
@@ -760,6 +901,25 @@ class Desk:
         for ticket, quantity, kind in sorted(ready, key=lambda x: ORDER.index(x[2])):
             if self._try(ticket, quantity, kind):
                 return
+
+    def _halfway(self) -> list[Ticket]:
+        """Tickets with a piece out and another one to come."""
+        tickets = self.state.tickets
+        return [t for t in tickets if not t.closed and 0 < len(t.sent) < len(t.plan)]
+
+    def _interrupted(self, ticket: Ticket) -> str:
+        """Any stop between two pieces ends the rest for good, even when it is over soon (L6)."""
+        symbol, last = ticket.symbol, ticket.sent[-1]
+        halts, watch = self.halts(ticket.strategy), set(self.state.watch)
+        position = self.facts.positions.get(symbol)
+        before = self.books.position(symbol) - self.journal.filled(last)
+        if (
+            self.facts.answered
+            and self.trouble == [symbol + DIFFERENT]
+            and (position.quantity if position else ZERO) == before
+        ):  # the exchange does not show the last piece yet: that is waiting for it, not a stop
+            halts, watch = [h for h in halts if h != UNEQUAL], watch - {symbol}
+        return halts[0] if halts else "a position is not proven to be protected" if watch else ""
 
     def _plan(self, signal: targets.Targets) -> list[Ticket]:
         """D every hour, R once a week, and what R could not sell of a symbol it left."""
@@ -880,7 +1040,7 @@ class Desk:
         name = pieces.order_id(self.env, ticket.strategy, self.hour, len(ticket.sent), symbol)
         if name in self.state.orders:
             raise rules.Hold(f"{name} was already sent")
-        self.state.orders[name] = Order(name, symbol, quantity, kind)
+        self.state.orders[name] = Order(name, symbol, quantity, kind, stop)
         self.journal.own(name, ticket.strategy)
         self.journal.steps[symbol] = spec.step
         ticket.sent.append(name)
@@ -924,7 +1084,11 @@ class Desk:
         value = sum((abs(q) * prices[s] for s, q in nets.items()), ZERO)
         need = value / limits.leverage + limits.fee * (value + abs(quantity) * price)
         if need > min(equity, self.books.wallet()):
-            return "margin", None
+            return "margin", None  # the books keep a deposit from making room
+        more = max(ZERO, abs(net + quantity) - abs(net)) * price / limits.leverage
+        more += limits.fee * (value + abs(quantity) * price)
+        if more > (self._available() or ZERO):
+            return "available margin", None  # and the account shows what a withdrawal took
         if pieces.reduce_only(kind):
             return "", None
         old = self.facts.positions.get(symbol)
@@ -946,6 +1110,13 @@ class Desk:
             return "the stop is already passed", None
         return "", stop
 
+    def _available(self) -> Decimal | None:
+        """What the account can really still use, never more than its wallet."""
+        free = self.facts.available
+        if free is None or not free.is_finite() or free < 0:
+            return None
+        return min(free, self.facts.wallet)
+
     def _stop_first(self, symbol: str, stop: Decimal) -> bool:
         """L19-1: an existing position gets the closer stop before the addition is sent."""
         state = self.state
@@ -953,6 +1124,7 @@ class Desk:
             return True
         if state.moving.get(symbol) != stop or self.now - state.moved.get(symbol, 0) >= ASK:
             state.moving[symbol], state.moved[symbol] = stop, self.now
+            state.closest[symbol] = stop
             self.out.append(Ask(symbol))
             if symbol not in self.facts.unsure:
                 self.out.append(SetStop(symbol, stop))
