@@ -153,10 +153,11 @@ class Link:
 
     begun: int
     known: int  # executions and the log are complete up to here
-    rated: int  # last hour whose settlements of cancelled-out holdings were looked up
+    rated: int  # last hour whose cancelled-out holdings were noted in `owed`
     moved: dict[str, str] = field(default_factory=dict)  # deposits and withdrawals
     unsure: dict[str, int] = field(default_factory=dict)  # stop changes without an answer
-    asked: dict[str, list[str]] = field(default_factory=dict)  # stop prices we asked for
+    owed: dict[str, int] = field(default_factory=dict)  # settlements between the books, unknown
+    asked: dict[str, list[tuple[str, int]]] = field(default_factory=dict)  # stop price, last fill
     sent: dict[str, int] = field(default_factory=dict)  # orders whose end is not known yet
     wish: int = 0  # the last one that was carried out
 
@@ -192,11 +193,15 @@ class Store:
             return None
         return live.restore(kept["desk"]), Link(**json.loads(kept["link"]))
 
-    def save(self, state: live.State, link: Link) -> None:
+    def save(self, state: live.State, link: Link, granted: str = "") -> None:
+        """With `granted`, the answer to the last wish is kept together with what it changed."""
         now = {"desk": live.save(state), "link": json.dumps(asdict(link))}
-        if now != self._last:
+        if now != self._last or granted:
             with self.db:
                 self.db.executemany("insert or replace into kept values(?, ?)", now.items())
+                if granted:
+                    row = (granted, link.wish)
+                    self.db.execute("update wishes set answer = ? where id = ?", row)
             self._last = now
 
     def note(self, order: live.Send, kind: str, at: int, quote: live.Quote | None) -> None:
@@ -233,10 +238,6 @@ class Store:
     def wishes(self, after: int) -> list[tuple[int, str]]:
         found = self.db.execute("select id, what from wishes where id > ? order by id", (after,))
         return found.fetchall()
-
-    def grant(self, wish: int, answer: str) -> None:
-        with self.db:
-            self.db.execute("update wishes set answer = ? where id = ?", (answer, wish))
 
 
 @contextmanager
@@ -301,12 +302,17 @@ class Runner:
         self.desk = live.Desk(config.limits, bybit.ENV, config.fingerprint(), state, exchange.now())
         self.contracts: dict[str, tuple[int, live.Contract]] = {}
         self.clocked = -FRESH
+        self._heard = True  # the user's commands
         self.failing: dict[str, int] = {}  # since when something has not worked
         for order in self.desk.pending():
-            if order.final is None and order.id in self.link.sent:
+            if order.final is None and self._left(order):
                 self.desk.lose(order.id)  # it may have left just before the program ended
             elif order.final is None:
                 self.desk.finish(order.id, ZERO)  # saved with another one, and never sent
+
+    def _left(self, order: live.Order) -> bool:
+        """Whether it may have reached the exchange, so that only the exchange can end it."""
+        return order.lost or order.id in self.link.sent
 
     def alert(self, text: str, urgent: bool = True) -> None:
         self.tell([live.Alert(text, urgent)])
@@ -334,11 +340,10 @@ class Runner:
         if exchange.now() - self.clocked >= FRESH:
             await exchange.check_clock()
             self.clocked = exchange.now()
-        if not exchange.proven and await exchange.identify() == bybit.FOREIGN:
-            text = "the key belongs to another account or may do more than trade"
-            self.tell(desk_warning(desk, "identity", text, exchange.now()))
-        await self._wishes()
+        if not exchange.proven:
+            self._doubt(await exchange.identify())
         look = await self._look() if exchange.proven else None
+        self._heard = await self._wishes(look)
         self._failing(look)
         signal = self.signal(exchange.now())
         facts = await self._facts(look, signal)
@@ -352,7 +357,7 @@ class Runner:
         self.tell([a for a in actions if isinstance(a, live.Alert)])
         for action in actions:
             if isinstance(action, live.Send):
-                await self._send(action, facts.quotes.get(action.symbol), now)
+                await self._send(action, facts.quotes.get(action.symbol))
             elif isinstance(action, live.SetStop):
                 await self._set_stop(action)
         self._save()
@@ -363,10 +368,19 @@ class Runner:
         """What the desk had already decided for the account's safety. Nothing else goes out."""
         kept = [a for a in out if not (isinstance(a, live.Send) and self._strategic(a.id))]
         for order in self.desk.pending():
-            if order.final is None and order.id not in self.link.sent and not kept_id(kept, order):
+            if order.final is None and not self._left(order) and not kept_id(kept, order):
                 self.desk.finish(order.id, ZERO)
         going = {a.symbol for a in kept if isinstance(a, live.Send)}
         return [a for a in kept if not (isinstance(a, live.SetStop) and a.symbol in going)]
+
+    def _doubt(self, who: str) -> None:
+        """What the exchange said about the key, when it said something and it was no proof."""
+        text = {
+            bybit.FOREIGN: "the key belongs to another account or may do more than trade",
+            bybit.VAGUE: "the answer about the key is not complete; nothing is sent with it",
+        }.get(who)
+        if text:
+            self.tell(desk_warning(self.desk, who, text, self.exchange.now()))
 
     def _failing(self, look: bybit.Look | None) -> None:
         """Say so when new risk has been held back for a minute by the connection itself."""
@@ -392,13 +406,13 @@ class Runner:
         try:
             await self._ends()
             look = await exchange.look(max(link.begun, link.known - OVERLAP))
-            for fill in look.fills:
-                if desk.journal.fills.get(fill.id) != fill:
-                    await self._adopt(fill, look.stopped)
-                    self._book(fill.id, partial(desk.record, fill, exchange.now()))
         except bybit.Unclear as problem:
             print("no clear answer:", problem, file=sys.stderr)
             return None
+        for fill in look.fills:
+            if desk.journal.fills.get(fill.id) != fill:
+                await self._adopt(fill, look.stopped)
+                self._record(fill)
         for paid in look.settlements:
             if desk.journal.fundings.get(paid.id) != paid:
                 self._book(paid.id, partial(desk.settle, paid))
@@ -411,57 +425,127 @@ class Runner:
         for symbol, at in list(link.unsure.items()):
             if look.at > at + 2 * bybit.WINDOW:  # by now it was carried out or never will be
                 del link.unsure[symbol]
-        await self._rates()
+        try:
+            await self._rates()
+        except rules.Hold as hold:  # the desk itself says what is wrong with the books
+            print("no settlements:", hold, file=sys.stderr)
         return look
 
     async def _ends(self) -> None:
-        """Ask about every order whose end is unknown. It is never sent again."""
-        for order in self.desk.pending():
-            if order.final is not None:
-                continue
+        """Ask about every order whose end is unknown. It is never sent again.
+
+        Without an answer the order stays open, and everything else goes on: what it has filled
+        is seen in the account, whatever is known about the order itself.
+        """
+        orders = [o for o in self.desk.pending() if o.final is None]
+        await asyncio.gather(*(self._end(o) for o in orders))
+
+    async def _end(self, order: live.Order) -> None:
+        try:
             shown, filled = await self.exchange.ended(order)
-            if filled is not None:
-                self._book(order.id, partial(self.desk.finish, order.id, filled))
-                self.link.sent.pop(order.id, None)
-            elif not order.lost and not shown:
-                if self.exchange.now() - self.link.sent.get(order.id, 0) >= SHOWN:
-                    self.desk.lose(order.id)
-                    self.alert(f"{order.id} was accepted but is not shown")
+        except bybit.Unclear as problem:
+            print("no clear answer:", problem, file=sys.stderr)
+            return
+        if filled is not None:
+            self._book(order.id, partial(self.desk.finish, order.id, filled))
+            self.link.sent.pop(order.id, None)
+        elif not order.lost and not shown:
+            if self.exchange.now() - self.link.sent.get(order.id, 0) >= SHOWN:
+                self.desk.lose(order.id)
+                self.alert(f"{order.id} was accepted but is not shown")
+
+    def _record(self, fill: ledger.Fill) -> None:
+        order = self.desk.state.orders.get(fill.order)
+        over = order is not None and order.final is not None
+        self._book(fill.id, partial(self.desk.record, fill, self.exchange.now()))
+        if over and order is not None and order.final is None:
+            self.alert(f"{order.id} was over but has an execution; it is looked up again")
 
     async def _adopt(self, fill: ledger.Fill, stopped: frozenset[str]) -> None:
-        """A stop can fire before any look has seen it. It is ours if we asked for that price."""
-        state = self.desk.state
-        if fill.order not in stopped or fill.order in state.stop_ids:
+        """A stop can fire before any look has seen it. It is ours if nothing about it differs.
+
+        Otherwise, or without an answer, its execution stays unexplained and holds back new risk
+        (L17); the next look asks again.
+        """
+        if fill.order not in stopped or fill.order in self.desk.state.stop_ids:
             return
-        stop = await self.exchange.stop(fill.symbol, fill.order)
+        try:
+            stop = await self.exchange.stop(fill.symbol, fill.order)
+        except bybit.Unclear as problem:
+            print("no clear answer:", problem, file=sys.stderr)
+            return
+        held, prices = self._asked_before(fill)
         if (
             stop is not None
             and (stop.kind, stop.mode, stop.trigger) == ("StopLoss", "Full", "LastPrice")
-            and stop.price is not None
-            and str(stop.price.normalize()) in self.link.asked.get(fill.symbol, [])
+            and stop.quantity is not None
+            and held * fill.quantity < 0
+            and held * stop.quantity < 0
+            and abs(fill.quantity) <= abs(stop.quantity) <= abs(held)
+            and stop.rises is (held < 0)
+            and stop.price in prices
         ):
             self.desk.know_stop(fill.order, fill.symbol)
 
+    def _asked_before(self, fill: ledger.Fill) -> tuple[Decimal, set[Decimal]]:
+        """The position just before this execution, and the stops we asked for while it lasted."""
+        journal, orders = self.desk.journal, self.desk.state.orders
+        before = [f for f in journal.fills.values() if f.symbol == fill.symbol]
+        held, since, prices = ZERO, 0, set[Decimal]()
+        for old in sorted(before, key=lambda f: f.seq):
+            if old.seq >= fill.seq:
+                break
+            now = held + old.quantity
+            if held * now <= 0:  # it begins here, is over, or has turned
+                since, prices = old.seq, set()
+            held, order = now, orders.get(old.order)
+            if order is not None and order.stop is not None:
+                prices.add(order.stop)
+        for price, last in self.link.asked.get(fill.symbol, []):
+            if since <= last < fill.seq:
+                prices.add(Decimal(price))
+        return held, prices
+
     async def _rates(self) -> None:
-        """Settlements of holdings that cancel out, which the exchange never lists (L25-1)."""
+        """Settlements of holdings that cancel out, which the exchange never lists (L25-1).
+
+        Each one stays owed until the exchange has said what it was or that there was none. A
+        failed question says neither, and no contract waits for another one.
+        """
         link, journal = self.link, self.desk.journal
         for hour in range(link.rated + 1, feeds.hour_of(link.known) + 1):
             at = live.hour_ms(hour)
             books = journal.books(until=at)
             for symbol in books.symbols():
-                name = f"{symbol}@{at}"
-                if books.position(symbol) or name in journal.fundings:
-                    continue
-                try:
-                    found = await self.exchange.rate(symbol, at)
-                except bybit.Unclear:
-                    return  # asked again at the next look
-                if found is None and self.exchange.now() - at < SETTLED:
-                    return
-                if found is not None:
-                    paid = ledger.Funding(name, at, symbol, *found, None)
-                    self._book(name, partial(self.desk.settle, paid))
+                if not books.position(symbol):
+                    link.owed[f"{symbol}@{at}"] = at
             link.rated = hour
+        await asyncio.gather(*(self._owed(name, at) for name, at in list(link.owed.items())))
+
+    async def _owed(self, name: str, at: int) -> None:
+        symbol, now = name.partition("@")[0], self.exchange.now()
+        try:
+            found = await self.exchange.rate(symbol, at)
+            due = await self.exchange.due(symbol, at) if found is None else True
+        except bybit.Unclear as problem:
+            print("no clear answer:", problem, file=sys.stderr)
+            found, due = None, True
+        if found is not None:
+            paid = ledger.Funding(name, at, symbol, *found, None)
+            self._book(name, partial(self.desk.settle, paid))
+        if found is not None or due is False or (due is None and now - at >= SETTLED):
+            del self.link.owed[name]
+        elif now - at >= SETTLED:
+            text = f"the settlement {name} is still not known; new risk waits for it"
+            self.tell(desk_warning(self.desk, name, text, now))
+
+    def _settled(self) -> bool:
+        """Nothing is owed between the books, up to this hour."""
+        books = self.desk.books
+        level = all(books.position(s) for s in books.symbols())
+        return not self.link.owed and (
+            level or self.link.rated >= feeds.hour_of(self.exchange.now())
+        )
 
     async def _facts(self, look: bybit.Look | None, signal: Signal) -> live.Facts:
         exchange, desk = self.exchange, self.desk
@@ -490,6 +574,8 @@ class Runner:
             modes=held.one_way and look is not None and look.isolated,
             answered=look is not None,
             unsure=frozenset(self.link.unsure),
+            settled=self._settled(),
+            heard=self._heard,
         )
 
     async def _contract(self, symbol: str) -> live.Contract | None:
@@ -508,23 +594,22 @@ class Runner:
 
     # sending
 
-    def _save(self) -> bool:
+    def _save(self, granted: str = "") -> bool:
         try:
-            self.store.save(self.desk.state, self.link)
+            self.store.save(self.desk.state, self.link, granted)
         except sqlite3.Error as problem:
             text = f"the file cannot be written: {problem}"
             self.tell(desk_warning(self.desk, "file", text, self.exchange.now()))
             return False
         return True
 
-    async def _refusal(self, order: live.Send, at: int) -> str:
-        """The last questions, right before an order leaves. Empty when it may go."""
+    async def _refusal(self, order: live.Send, quote: live.Quote | None) -> str:
+        """The last questions to the exchange before an order leaves. Empty when it may go."""
         exchange, desk = self.exchange, self.desk
         strategic = self._strategic(order.id)
         who = await exchange.identify()
-        if who == bybit.FOREIGN:
-            return "the key belongs to another account"
-        if who == bybit.SILENT and (strategic or not exchange.proven):
+        self._doubt(who)
+        if who != bybit.PROVEN and (strategic or not exchange.proven):
             return "the account could not be proven again"
         if not strategic:
             return ""  # reduce-only, and the account of this key is proven
@@ -534,26 +619,33 @@ class Runner:
             return "the position could not be read again"
         if held != desk.books.position(order.symbol):
             return "the position has changed"
-        now = exchange.now()
-        if now - at > self.limits.quote_age:
-            return "the decision is too old"
-        if desk.state.orders[order.id].kind != pieces.SAFE:
-            if leverage != self.limits.leverage:
-                return "the leverage setting differs"
-            if not (exchange.in_time and self.watcher.up):
+        if self._risky(order) and leverage != self.limits.leverage:
+            return "the leverage setting differs"
+        return self._too_late(order, quote)
+
+    def _risky(self, order: live.Send) -> bool:
+        return self.desk.state.orders[order.id].kind != pieces.SAFE
+
+    def _too_late(self, order: live.Send, quote: live.Quote | None) -> str:
+        """What time alone can change. Asked again when the file is written, without any wait."""
+        now = self.exchange.now()
+        if not self._strategic(order.id):
+            return ""
+        if quote is None or now - quote.at > self.limits.quote_age:
+            return "the price behind it is too old"
+        if self._risky(order):
+            if not (self.exchange.in_time and self.watcher.up):
                 return "the clock or the stream has failed"
-            if not 0 <= now - live.hour_ms(desk.hour) < live.WINDOW:
+            if not 0 <= now - live.hour_ms(self.desk.hour) < live.WINDOW:
                 return "the window is over"
         return ""
 
-    async def _send(self, order: live.Send, quote: live.Quote | None, at: int) -> None:
+    async def _send(self, order: live.Send, quote: live.Quote | None) -> None:
         """Save first, send once. What did not leave was not filled; what is unclear stays so."""
         desk, kind = self.desk, self.desk.state.orders[order.id].kind
-        why = await self._refusal(order, at)
+        why = await self._refusal(order, quote)
         if not why:
             self.link.sent[order.id] = self.exchange.now()
-            if order.stop is not None:
-                self._ask_for(order.symbol, order.stop)
             saved = self._save()
             if saved:
                 try:
@@ -562,9 +654,12 @@ class Runner:
                     saved = False
             if not saved and self._strategic(order.id):
                 why = "the file cannot be written"  # only protection may go without it (D45)
+            why = why or self._too_late(order, quote)
         if why:
             self.link.sent.pop(order.id, None)
             desk.finish(order.id, ZERO)
+            self._save()
+            self._answer(order.id, "not sent")
             self.alert(f"{order.id} was not sent: {why}", not self._strategic(order.id))
             return
         told = await self.exchange.send(order)
@@ -576,63 +671,93 @@ class Runner:
             desk.lose(order.id)
             self.alert(f"{order.id} had no clear answer; it is looked up and not sent again")
         self._save()
+        self._answer(order.id, told)
+
+    def _answer(self, order: str, told: str) -> None:
         try:
-            self.store.answer(order.id, told)
+            self.store.answer(order, told)
         except sqlite3.Error:
             pass  # the desk's own state has it
 
-    def _ask_for(self, symbol: str, price: Decimal) -> None:
-        asked = self.link.asked.setdefault(symbol, [])
-        asked.append(str(price.normalize()))
-        del asked[:-20]
-
     async def _set_stop(self, change: live.SetStop) -> None:
         exchange, link = self.exchange, self.link
-        who = await exchange.identify()
-        if who == bybit.FOREIGN or not exchange.proven:
+        self._doubt(await exchange.identify())
+        if not exchange.proven:
             return
         link.unsure[change.symbol] = exchange.now()
-        self._ask_for(change.symbol, change.price)
+        fills = [f.seq for f in self.desk.journal.fills.values() if f.symbol == change.symbol]
+        asked, basis = link.asked.setdefault(change.symbol, []), (str(change.price), max(fills))
+        asked.append(basis)
+        del asked[:-20]
         self._save()
         told = await exchange.set_stop(change)
         if told != bybit.UNKNOWN:
             del link.unsure[change.symbol]
+        if told == bybit.REFUSED:
+            asked.remove(basis)  # it never stood there
         if told != bybit.SENT:
             self.alert(f"the stop of {change.symbol} at {change.price:f} is {told}")
         self._save()
 
     # what the user asked for meanwhile
 
-    async def _wishes(self) -> None:
-        for number, what in self.store.wishes(self.link.wish):
+    async def _wishes(self, look: bybit.Look | None) -> bool:
+        """Carry out what was asked for. False: it could not be read or kept, so nothing new.
+
+        A command counts once it is saved with its result. Until then only a pause holds.
+        """
+        try:
+            wishes = self.store.wishes(self.link.wish)
+        except sqlite3.Error as problem:
+            text = f"the commands cannot be read: {problem}"
+            self.tell(desk_warning(self.desk, "wishes", text, self.exchange.now()))
+            return False
+        for number, what in wishes:
+            state, last = self.desk.state, self.link.wish
             word, _, name = what.partition(" ")
-            answer = "done"
+            paused, order, answer = state.paused, state.orders.get(name), "done"
             if word in ("pause", "unpause"):
-                self.desk.state.paused = word == "pause"
+                state.paused = word == "pause"
             elif word == "absent":
-                answer = await self._absent(name)
+                answer = await self._absent(name, look)
             else:
                 answer = "not understood"
+            gone = word == "absent" and answer == "done"
+            sent = self.link.sent.pop(name, None) if gone else None
             self.link.wish = number
-            self._save()
-            self.store.grant(number, answer)
+            if not self._save(answer):
+                self.link.wish, state.paused = last, paused or state.paused
+                if gone and order is not None:
+                    order.final, order.lost = None, True
+                    self.link.sent |= {} if sent is None else {name: sent}
+                return False
             self.alert(f"{what}: {answer}", False)
+        return True
 
-    async def _absent(self, name: str) -> str:
-        """D54: only the user, who has looked it up, can say that an order never existed."""
+    async def _absent(self, name: str, look: bybit.Look | None) -> str:
+        """D54: only the user, who has looked it up, can say that an order never existed.
+
+        Not against what the exchange shows: neither the order nor any execution of it. What
+        appears only later opens the order again.
+        """
         order = self.desk.state.orders.get(name)
         if order is None or not order.lost:
             return "this order is not unexplained"
-        if not self.exchange.proven:
-            return "the account is not proven"
+        if look is None:
+            return "the exchange did not answer; ask again"
+        since = max(self.link.begun, self.link.known - OVERLAP)
         try:
             shown, _ = await self.exchange.ended(order)
+            fills, _ = await self.exchange.fills(since, self.exchange.now())
         except bybit.Unclear:
             return "the exchange did not answer; ask again"
         if shown:
             return "the exchange does show this order"
+        if self.desk.journal.filled(name) or any(f.order == name for f in fills):
+            return "the exchange shows an execution of this order"
+        if self.desk.state.strange:
+            return "an execution is still unexplained"
         self.desk.finish(name, ZERO)
-        self.link.sent.pop(name, None)
         return "done"
 
 

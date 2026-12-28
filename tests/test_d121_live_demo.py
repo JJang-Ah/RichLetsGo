@@ -5,6 +5,7 @@ import dataclasses
 import json
 import socket
 import sqlite3
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
@@ -50,7 +51,13 @@ def offline(monkeypatch):
     monkeypatch.setattr(run, "windows_backend", lambda: pytest.fail("no credential is read"))
 
 
-LOOP = asyncio.new_event_loop()  # one for all: each one costs Windows a local connection
+@pytest.fixture(scope="module", autouse=True)
+def loop():
+    """One for all, as each one costs Windows a local connection; closed when all is done."""
+    global LOOP
+    LOOP = asyncio.new_event_loop()
+    yield
+    LOOP.close()
 
 
 def wait(work):
@@ -78,6 +85,7 @@ class Fake:
         self.faults, self.hooks = {}, {}
         self.listing = {s: (i, 1000) for i, s in enumerate((X, Y), 7)}
         self.status, self.ends, self.rates = "Trading", 0, {}
+        self.rights, self.next = {}, {}
         self.attach, self.watcher = True, None
 
     # transport
@@ -200,7 +208,7 @@ class Fake:
 
     def user_query_api(self, _):
         rights = {"ContractTrade": ["Order", "Position"], "Wallet": self.wallet_rights}
-        return {"userID": self.uid, "readOnly": self.read_only, "permissions": rights}
+        return {"userID": self.uid, "readOnly": self.read_only, "permissions": rights | self.rights}
 
     def account_info(self, _):
         return {"marginMode": self.mode}
@@ -320,7 +328,8 @@ class Fake:
 
     def market_tickers(self, p):
         price = text(self.price[p["symbol"]])
-        return {"list": [dict(symbol=p["symbol"], lastPrice=price, markPrice=price)]}
+        row = dict(symbol=p["symbol"], lastPrice=price, markPrice=price)
+        return {"list": [row | self.next.get(p["symbol"], {})]}
 
     def market_funding_history(self, p):
         at = int(p["endTime"])
@@ -534,7 +543,7 @@ def test_a_settlement_that_is_published_late_is_waited_for(rig, late):
     at = live.hour_ms(MONDAY + 2)
     rig.to(MONDAY + 2, late)
     rig.tick()
-    assert not rig.desk.books.side["R"].funding and rig.runner.link.rated < MONDAY + 2
+    assert not rig.desk.books.side["R"].funding and list(rig.runner.link.owed.values()) == [at]
     rig.fake.rates[X, at] = D("0.001")
     rig.tick()
     assert rig.desk.books.side["R"].funding
@@ -554,6 +563,7 @@ def test_an_hour_without_a_settlement_is_closed_in_the_end(rig):
     rig.to(MONDAY + 2, 601_000)
     rig.tick()
     assert rig.runner.link.rated == MONDAY + 2 and not rig.desk.books.side["R"].funding
+    assert not rig.runner.link.owed
 
 
 def test_long_lists_are_read_to_the_end(rig):
@@ -606,7 +616,8 @@ def test_an_order_that_exists_cannot_be_called_absent(rig):
     rig.tick()
     (order,) = rig.desk.pending()
     rig.store.wish(f"absent {order.id}", 0)
-    wait(rig.runner._wishes())
+    look = wait(rig.exchange.look(rig.runner.link.begun))
+    wait(rig.runner._wishes(look))
     assert rig.desk.pending() == [order]
     rig.tick(2)
     rig.quiet()
@@ -1448,3 +1459,633 @@ def test_the_stream_only_wakes_the_desk(rig):
     with pytest.raises(Enough):
         asyncio.run(go())
     assert states == [(True, True)] and not watcher.up and rig.held() == (0, 0)
+
+
+# --- the Codex review of 086ed21 ------------------------------------------------------------
+
+
+def told(rig, answer):
+    """The next answers about the key are exactly this."""
+    rig.fake.user_query_api = lambda _: answer
+
+
+GOOD = {"ContractTrade": ["Order", "Position"], "Wallet": []}
+FOREIGN = [
+    {"userID": 999, "permissions": {"Wallet": ["Withdraw"]}},
+    {"userID": 999},
+    {"userID": "999", "readOnly": 0, "permissions": GOOD},
+    {"permissions": {"Wallet": ["AccountTransfer"]}},
+    {"userID": UID, "readOnly": 1},
+    {"userID": UID, "readOnly": 0, "permissions": {**GOOD, "ContractTrade": ["Order"]}},
+]
+VAGUE = [
+    {},
+    {"userID": UID, "readOnly": 0},
+    {"userID": UID, "readOnly": 0, "permissions": []},
+    {"userID": UID, "readOnly": 0, "permissions": {"ContractTrade": ["Order", "Position"]}},
+    {"userID": UID, "readOnly": 0, "permissions": {**GOOD, "Wallet": None}},
+    {"userID": UID, "readOnly": 0, "permissions": {"Wallet": []}},
+    {"userID": UID, "readOnly": 0, "permissions": {**GOOD, "ContractTrade": "Order Position"}},
+    {"userID": str(UID), "readOnly": 0, "permissions": GOOD},
+    {"userID": UID, "permissions": GOOD},
+    10003,
+    33004,
+    None,
+    [],
+]
+
+
+@pytest.mark.parametrize(
+    "answer, found",
+    [(a, bybit.FOREIGN) for a in FOREIGN] + [(a, bybit.VAGUE) for a in VAGUE],
+)
+def test_p1_1_a_wrong_or_partial_answer_about_the_key_takes_the_proof_back(rig, answer, found):
+    entered(rig)
+    good = rig.fake.user_query_api
+    rig.fake.stops.clear()
+    count = len(rig.fake.paths())
+    told(rig, answer)
+    rig.tick(40)
+    assert not rig.exchange.proven and wait(rig.exchange.identify()) == found
+    assert len(rig.fake.paths()) == count  # neither an order nor a stop
+    words = "another account" if found == bybit.FOREIGN else "is not complete"
+    assert any(words in a for a in rig.alerts())
+    rig.fake.user_query_api = good
+    rig.tick(2)
+    assert rig.exchange.proven and len(rig.fake.paths()) > count  # the proof can come back
+
+
+@pytest.mark.parametrize("answer", [*FOREIGN, *VAGUE])
+def test_p1_1_no_new_risk_with_such_an_answer(rig, answer):
+    rig.tick()
+    told(rig, answer)
+    rig.goal(r={X: 0.5})
+    rig.tick(3)
+    assert not rig.fake.paths()
+
+
+@pytest.mark.parametrize("fault", ["lost", 10000, 10006, 10016])
+def test_p1_1_silence_keeps_the_proof_for_protection_only(rig, fault):
+    entered(rig)
+    rig.fake.faults["/v5/user/query-api"] = fault
+    rig.next(d={Y: 0.3})
+    rig.tick(3)
+    assert len(rig.fake.bodies(CREATE)) == 1 and rig.exchange.proven
+    rig.fake.stops.clear()
+    rig.tick(3)
+    assert rig.fake.bodies(STOP)
+
+
+def slow_file(rig, ms, name="note"):
+    """Writing takes this long."""
+    real = getattr(rig.store, name)
+
+    def write(*a):
+        out = real(*a)
+        rig.later(ms)
+        return out
+
+    setattr(rig.store, name, write)
+
+
+@pytest.mark.parametrize("before, sent", [(3, 1), (2, 0), (1, 0)])
+def test_p1_2_the_window_is_asked_again_after_the_file_is_written(rig, before, sent):
+    rig.tick()
+    end = live.hour_ms(MONDAY + 1) + live.WINDOW
+    rig.clock.set(datetime.fromtimestamp(0, UTC) + timedelta(milliseconds=end - before))
+    slow_file(rig, 2)
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    assert len(rig.fake.bodies(CREATE)) == sent
+    if not sent:
+        rig.quiet()  # it did not leave, so nothing of it was filled
+        assert set(rig.answers().values()) == {"not sent"} and not rig.runner.link.sent
+        rig.start()
+        assert not rig.desk.pending()
+
+
+@pytest.mark.parametrize("asking, writing, sent", [(2000, 0, 1), (2001, 0, 0), (0, 2001, 0)])
+def test_p1_2_the_age_is_that_of_the_price_itself(rig, asking, writing, sent):
+    rig.tick()
+    good = rig.exchange.quote
+
+    async def old(symbol):
+        found = await good(symbol)
+        return dataclasses.replace(found, at=found.at - 3000)
+
+    rig.exchange.quote = old
+    before_sending(rig, lambda: rig.later(asking))
+    slow_file(rig, writing)
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    assert len(rig.fake.bodies(CREATE)) == sent
+    assert not sent or not rig.desk.state.orders == {}
+
+
+@pytest.mark.parametrize("change", ["stream", "clock"])
+def test_p1_2_the_stream_and_the_clock_are_asked_again_too(rig, change):
+    rig.tick()
+    real = rig.store.note
+
+    def note(*a):
+        real(*a)
+        if change == "stream":
+            rig.runner.watcher.up = False
+        else:
+            rig.exchange.in_time = False
+
+    rig.store.note = note
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    assert not rig.fake.bodies(CREATE) and not rig.desk.pending()
+
+
+def test_p1_2_protection_does_not_wait_for_any_of_it(rig):
+    entered(rig)
+    rig.fake.stops.clear()
+    rig.fake.faults[STOP] = 10001
+    rig.to(MONDAY + 1, live.WINDOW + 1000)
+    rig.runner.watcher.up = False
+    rig.fake.faults["/v5/market/tickers"] = "lost"
+    slow_file(rig, 9000)
+    rig.tick(33)
+    assert not rig.fake.position
+
+
+HISTORY = "/v5/order/history"
+
+
+def test_p1_3_an_order_that_cannot_be_looked_up_is_still_protected(rig):
+    rig.fake.attach = False
+    rig.fake.faults |= {CREATE: ["dropped"], STOP: 10001, HISTORY: "lost"}
+    rig.goal(r={X: 0.5}, d={Y: 0.3})
+    rig.tick(3)
+    assert rig.held()[0] == rig.fake.position[X] > 0 and X in rig.desk.state.watch
+    assert rig.fake.bodies(STOP)
+    rig.tick(33)
+    assert not rig.fake.position and not rig.desk.books.position(X)
+    orders = rig.fake.bodies(CREATE)
+    assert len(orders) == 2 and orders[1]["reduceOnly"] is True  # nothing twice, nothing new
+    assert rig.desk.state.orders[orders[0]["orderLinkId"]].lost
+    del rig.fake.faults[HISTORY]
+    rig.tick(4)
+    assert not rig.desk.pending() and rig.held() == (0, 0)  # now it can be shared out
+
+
+def test_p1_3_one_order_without_an_answer_does_not_hold_up_another(rig):
+    rig.fake.faults[CREATE] = ["dropped"]
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    (lost,) = rig.desk.pending()
+    other = live.Order("dA-1-0-YUSDT", Y, D(-1), "emergency")
+    rig.desk.state.orders = {other.id: other, lost.id: lost}  # the silent one is asked first
+    rig.desk.journal.own(other.id, rig.desk.journal.begin(Y, "emergency").id, "emergency")
+    rig.runner.link.sent[other.id] = 0
+    good = rig.exchange.ended
+
+    async def ended(order):
+        if order.id == other.id:
+            raise bybit.Unclear("no answer about this one")
+        return await good(order)
+
+    rig.exchange.ended = ended
+    rig.tick(2)
+    assert lost.final == lost.quantity and other.final is None
+
+
+def test_p1_3_a_fired_stop_that_cannot_be_looked_up_is_held_and_explained_later(rig):
+    rig.fake.faults[HISTORY] = "lost"
+    real = rig.fake.order_create
+
+    def at_once(p):
+        out = real(p)
+        rig.fake.fire(X)
+        return out
+
+    rig.fake.order_create = at_once
+    rig.goal(r={X: 0.5})
+    rig.tick(3)
+    assert rig.held()[0] > 0 and rig.desk.state.strange  # the entry is booked, the stop waits
+    del rig.fake.faults[HISTORY]
+    rig.tick(3)
+    rig.quiet()
+    assert rig.held() == (0, 0)
+
+
+def broken(*_):
+    raise sqlite3.OperationalError("database is locked")
+
+
+def test_p1_4_protection_goes_on_when_the_commands_cannot_be_read(rig):
+    entered(rig)
+    rig.store.wishes = broken
+    rig.next(d={Y: 0.3})
+    rig.fake.stops.clear()
+    rig.fake.faults[STOP] = 10001
+    rig.tick()
+    assert X in rig.desk.state.watch and rig.fake.bodies(STOP)
+    rig.tick(33)
+    assert not rig.fake.position
+    assert not [o for o in rig.fake.bodies(CREATE)[1:] if not o.get("reduceOnly")]
+    assert any("the commands cannot be read" in a for a in rig.alerts())
+
+
+def test_p1_4_new_risk_waits_for_the_commands(rig):
+    good = rig.store.wishes
+    rig.store.wishes = broken
+    rig.goal(r={X: 0.5})
+    rig.tick(3)
+    assert not rig.fake.bodies(CREATE)
+    rig.store.wishes = good
+    rig.tick(3)
+    assert len(rig.fake.bodies(CREATE)) == 1
+
+
+def failing(rig):
+    """Every write of the desk's own state fails until this is called."""
+    real = rig.store.save
+    rig.store.save = broken
+    return lambda: setattr(rig.store, "save", real)
+
+
+def test_p1_4_a_command_counts_only_once_it_is_saved(rig):
+    rig.store.wish("pause", 0)
+    rig.tick(2)
+    repair = failing(rig)
+    rig.store.wish("unpause", 0)
+    rig.goal(r={X: 0.5})
+    rig.tick(3)
+    assert rig.desk.state.paused and rig.runner.link.wish == 1 and not rig.fake.bodies(CREATE)
+    assert rig.store.db.execute("select answer from wishes").fetchall() == [("done",), (None,)]
+    repair()
+    rig.tick(2)
+    assert not rig.desk.state.paused and len(rig.fake.bodies(CREATE)) == 1
+    assert rig.store.db.execute("select answer from wishes").fetchall() == [("done",)] * 2
+
+
+def test_p1_4_a_pause_that_cannot_be_saved_holds_all_the_same(rig):
+    repair = failing(rig)
+    rig.store.wish("pause", 0)
+    rig.tick()
+    assert rig.desk.state.paused and rig.runner.link.wish == 0
+    repair()
+    rig.goal(r={X: 0.5})
+    rig.tick(2)
+    assert rig.desk.state.paused and rig.runner.link.wish == 1 and not rig.fake.bodies(CREATE)
+
+
+def test_p1_4_an_order_is_not_called_absent_without_the_file(rig):
+    rig.fake.faults[CREATE] = ["lost"]
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    (order,) = rig.desk.pending()
+    repair = failing(rig)
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    assert order.lost and order.final is None and order.id in rig.runner.link.sent
+    repair()
+    rig.tick()
+    assert order.final == 0 and not order.lost and not rig.runner.link.sent
+
+
+def hidden_order(rig):
+    """Carried out, but neither the answer nor the order itself can be seen."""
+    rig.fake.faults[CREATE] = ["dropped"]
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    (order,) = rig.desk.pending()
+    rig.fake.hidden.add(order.id)
+    return order
+
+
+@pytest.mark.parametrize("seen", ["long ago", "before", "in the same look", "while asking"])
+def test_p2_5_an_order_with_an_execution_cannot_be_called_absent(rig, seen):
+    order = hidden_order(rig)
+    if seen in ("before", "long ago"):
+        rig.tick()
+        rig.later(1_200_000 if seen == "long ago" else 0)
+        rig.tick(2)
+    elif seen == "while asking":
+        rig.fake.hidden.add("e1")
+        rig.tick()
+        good = rig.exchange.ended
+        asked = []
+
+        async def ended(o):
+            asked.append(o)
+            if len(asked) == 2:  # the second time it is asked because of the command
+                rig.fake.hidden.discard("e1")
+            return await good(o)
+
+        rig.exchange.ended = ended
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    (answer,) = rig.store.db.execute("select answer from wishes").fetchone()
+    assert answer == "the exchange shows an execution of this order"
+    assert order.final is None and order.lost
+    rig.fake.hidden.clear()
+    rig.tick(3)
+    rig.quiet()
+    assert rig.held()[0] == rig.fake.position[X] == order.final
+
+
+def test_p2_5_absent_needs_an_account_that_answers_and_explains_itself(rig):
+    order = hidden_order(rig)
+    rig.fake.hidden.add("e1")
+    rig.fake.faults["/v5/account/info"] = "lost"
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    del rig.fake.faults["/v5/account/info"]
+    rig.desk.state.strange["e9"] = "belongs to no order of ours"
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    assert [a for (a,) in rig.store.db.execute("select answer from wishes order by id")] == [
+        "the exchange did not answer; ask again",
+        "an execution is still unexplained",
+    ]
+    assert order.lost and order.final is None
+
+
+def test_p2_5_a_desk_that_stops_does_not_end_an_unexplained_order(rig, monkeypatch):
+    order = hidden_order(rig)
+    rig.fake.hidden.add("e1")
+    rig.runner.link.sent.clear()
+
+    def stop():
+        raise rules.Hold("something contradicts itself")
+
+    monkeypatch.setattr(rig.desk, "_trade", stop)
+    rig.tick(2)
+    assert order.lost and order.final is None
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_p2_5_an_execution_after_all_opens_the_order_again(rig, restart):
+    order = hidden_order(rig)
+    rig.fake.hidden.add("e1")
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    assert order.final == 0
+    rig.fake.hidden.discard("e1")
+    rig.tick()
+    assert rig.held()[0] == rig.fake.position[X]
+    assert order.final is None and order.lost and "an order has no answer" in rig.desk.halts("D")
+    assert any("it is looked up again" in a for a in rig.alerts())
+    if restart:
+        rig.start()
+        assert rig.desk.pending()[0].lost
+    rig.fake.hidden.clear()
+    rig.tick(3)
+    rig.quiet()
+    assert len(rig.fake.bodies(CREATE)) == 1
+
+
+def fires_at_once(rig, **odd):
+    """The stop of the next entry triggers before any look; `odd` is what differs about it."""
+    real = rig.fake.order_create
+
+    def at_once(p):
+        out = real(p)
+        if not p.get("reduceOnly"):
+            stop = rig.fake.stops[p["symbol"]]["orderId"]
+            rig.fake.fire(p["symbol"])
+            rig.fake.orders[stop] |= {k: v for k, v in odd.items() if k in rig.fake.orders[stop]}
+            rig.fake.fills[-1] |= {k: v for k, v in odd.items() if k == "orderLinkId"}
+        return out
+
+    rig.fake.order_create = at_once
+
+
+def test_p2_6_a_stop_with_a_name_of_its_own_is_still_ours(rig):
+    fires_at_once(rig, orderLinkId="made-by-the-exchange")
+    rig.goal(r={X: 0.5})
+    rig.tick(3)
+    rig.quiet()
+    assert rig.held() == (0, 0) and len(rig.desk.journal.stops()) == 1
+
+
+def test_p2_6_a_seen_stop_with_a_name_of_its_own_is_ours_too(rig):
+    entered(rig)
+    rig.fake.stops[X]["orderLinkId"] = "made-by-the-exchange"
+    rig.tick()
+    rig.fake.fire(X)
+    rig.fake.fills[-1]["orderLinkId"] = "made-by-the-exchange"
+    rig.tick(2)
+    rig.quiet()
+    assert rig.held() == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [
+        dict(side="Buy", triggerDirection=1),
+        dict(side="Buy"),
+        dict(triggerDirection=1),
+        dict(triggerDirection=0),
+        dict(qty=""),
+        dict(qty="0.1"),
+        dict(qty="9"),
+        dict(triggerPrice="80.01"),
+        dict(triggerPrice=""),
+        dict(triggerBy="MarkPrice"),
+        dict(stopOrderType="TakeProfit"),
+    ],
+)
+def test_p2_6_a_stop_that_contradicts_the_position_is_not_shared_out(rig, odd):
+    fires_at_once(rig, **odd)
+    rig.goal(r={X: 0.5}, d={Y: 0.3})
+    rig.tick(3)
+    assert rig.desk.state.strange and rig.held()[0] > 0 and not rig.desk.journal.stops()
+    assert len(rig.fake.bodies(CREATE)) == 1  # and nothing new is started
+
+
+def test_p2_6_a_price_of_an_earlier_holding_proves_nothing(rig):
+    entered(rig, d={X: 0.5})  # its stop was asked for at 80
+    rig.next(d={X: 0.0})
+    rig.tick(4)
+    assert not rig.fake.position
+    rig.fake.price[X] = D(90)
+    fires_at_once(rig, triggerPrice="80")
+    rig.next(d={X: 0.5})
+    rig.tick(3)
+    assert rig.fake.bodies(CREATE)[-1]["stopLoss"] != "80" and rig.desk.state.strange
+
+
+def test_p2_6_a_moved_stop_of_an_earlier_holding_proves_nothing(rig):
+    entered(rig, d={X: 0.5})
+    wait(rig.runner._set_stop(live.SetStop(X, D(85))))
+    rig.next(d={X: 0.0})
+    rig.tick(4)
+    rig.fake.price[X] = D(90)
+    fires_at_once(rig, triggerPrice="85")
+    rig.next(d={X: 0.5})
+    rig.tick(3)
+    assert rig.desk.state.strange and not rig.desk.journal.stops()
+
+
+def test_p2_6_a_stop_cannot_make_the_position_larger(rig):
+    entered(rig)
+    size = text(rig.fake.position[X])
+    rig.fake.orders["s-x"] = rig.fake.stops[X] | dict(orderId="s-x", orderStatus="Filled", qty=size)
+    rig.fake.trade(X, D("0.1"), "s-x", stop="StopLoss")
+    rig.tick(2)
+    assert "s-x" not in rig.desk.state.stop_ids and rig.desk.state.strange
+
+
+def test_p2_6_only_what_came_before_a_fill_explains_it(rig):
+    entered(rig)
+    (fill,) = rig.desk.journal.fills.values()
+    assert rig.runner._asked_before(fill) == (0, set())
+    later = dataclasses.replace(fill, seq=fill.seq + 1)
+    assert rig.runner._asked_before(later) == (fill.quantity, {D(80)})
+
+
+@pytest.mark.parametrize("answer, ours", [(None, True), ("dropped", True), (10001, False)])
+def test_p2_6_only_a_stop_that_could_stand_there_is_a_reason(rig, answer, ours):
+    """A stop moved to 85 fires before it was seen; a refused request to do so is no reason."""
+    entered(rig)
+    rig.fake.faults[STOP] = [answer]
+    wait(rig.runner._set_stop(live.SetStop(X, D(85))))
+    rig.fake.protect(X, "85")
+    rig.fake.stops[X]["orderId"] = "s-new"
+    rig.fake.fire(X)
+    rig.tick(3)
+    assert (rig.held() == (0, 0)) == ours and bool(rig.desk.state.strange) != ours
+
+
+FUNDING = "/v5/market/funding/history"
+
+
+def level(rig, **limits):
+    """R and D hold the same against each other, and the next hour has begun."""
+    entered(rig, r={X: 0.4}, d={X: -0.4})
+    assert not rig.fake.position
+    rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
+
+
+def coming(rig, hours, every=8, symbol=X):
+    """The exchange's own calendar: the next settlement of the contract."""
+    at = str(live.hour_ms(MONDAY + 2 + hours))
+    rig.fake.next[symbol] = dict(nextFundingTime=at, fundingIntervalHour=str(every))
+
+
+def test_p2_7_no_new_risk_while_the_books_owe_each_other(rig):
+    level(rig)
+    rig.fake.faults[FUNDING] = "lost"
+    rig.fake.rates[X, live.hour_ms(MONDAY + 2)] = D("0.001")
+    rig.tick(4)
+    assert rig.runner.link.known > live.hour_ms(MONDAY + 2)
+    assert "a settlement is not known" in rig.desk.halts("D")
+    assert len(rig.fake.bodies(CREATE)) == 2
+    rig.start()
+    rig.tick()
+    assert "a settlement is not known" in rig.desk.halts("D")  # also after a restart
+    del rig.fake.faults[FUNDING]
+    rig.tick(3)
+    assert rig.desk.books.side["R"].funding < 0
+    assert "a settlement is not known" not in rig.desk.halts("D")
+    rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
+    coming(rig, 8)
+    rig.tick(4)
+    assert len(rig.fake.bodies(CREATE)) == 3
+
+
+def test_p2_7_the_first_seconds_of_an_hour_count_as_unknown_too(rig):
+    level(rig)
+    rig.to(MONDAY + 2, 3000)
+    rig.tick(3)
+    assert rig.runner.link.rated < MONDAY + 2 and not rig.runner.link.owed
+    assert "a settlement is not known" in rig.desk.halts("D")
+    assert len(rig.fake.bodies(CREATE)) == 2
+
+
+def test_p2_7_a_failed_question_never_means_that_there_was_none(rig):
+    level(rig)
+    rig.fake.faults[FUNDING] = "lost"
+    rig.to(MONDAY + 2, 700_000)
+    rig.tick(3)
+    assert rig.runner.link.owed and any("still not known" in a for a in rig.alerts())
+    rig.fake.rates[X, live.hour_ms(MONDAY + 2)] = D("0.001")
+    del rig.fake.faults[FUNDING]
+    rig.tick()
+    assert rig.desk.books.side["R"].funding < 0 and not rig.runner.link.owed
+
+
+@pytest.mark.parametrize(
+    "hours, every, late, owed",
+    [
+        (6, 8, 30_000, False),  # the calendar shows that this hour had none
+        (8, 8, 30_000, True),  # it had one, which is not published yet
+        (8, 8, 700_000, True),  # and then time alone does not settle it
+        (0, 8, 30_000, True),  # the calendar has not moved on yet
+        (0, 8, 700_000, False),  # no answer from it: the ten minutes decide
+    ],
+)
+def test_p2_7_the_calendar_says_whether_there_was_one(rig, hours, every, late, owed):
+    level(rig)
+    coming(rig, hours, every)
+    rig.to(MONDAY + 2, late)
+    rig.tick()
+    assert bool(rig.runner.link.owed) == owed
+    assert ("a settlement is not known" in rig.desk.halts("D")) == owed
+
+
+def test_p2_7_one_contract_does_not_wait_for_another(rig):
+    entered(rig, r={X: 0.3, Y: 0.3}, d={X: -0.3, Y: -0.3})
+    assert not rig.fake.position
+    at = live.hour_ms(MONDAY + 2)
+    rig.fake.rates[Y, at] = D("0.001")
+    good = rig.exchange.rate
+
+    async def rate(symbol, moment):
+        if symbol == X:
+            raise bybit.Unclear("no answer about this one")
+        return await good(symbol, moment)
+
+    rig.exchange.rate = rate
+    rig.next(r={X: 0.3, Y: 0.3}, d={X: -0.3, Y: -0.3})
+    rig.tick()
+    assert list(rig.desk.journal.fundings) == [f"{Y}@{at}"]
+    assert list(rig.runner.link.owed) == [f"{X}@{at}"]
+
+
+def test_p2_7_the_strategies_own_loss_is_not_judged_meanwhile(rig):
+    """K11: with the share of a settlement missing, neither side's loss is known."""
+    level(rig)
+    shares = {"R": D("0.0001"), "D": D("0.9999")}
+    rig.desk.limits = dataclasses.replace(rig.desk.limits, shares=shares, daily=D("0.01"))
+    rig.fake.faults[FUNDING] = "lost"
+    rig.tick(2)
+    assert "R" not in rig.desk.state.daily
+    del rig.fake.faults[FUNDING]
+    rig.fake.rates[X, live.hour_ms(MONDAY + 2)] = D("0.001")
+    rig.tick(2)
+    assert "R" in rig.desk.state.daily
+
+
+def test_p2_7_protection_goes_on_meanwhile(rig):
+    entered(rig, r={X: 0.4, Y: 0.3}, d={X: -0.4})
+    rig.fake.faults |= {FUNDING: "lost", STOP: 10001}
+    rig.next(r={X: 0.4, Y: 0.3}, d={X: -0.4})
+    rig.fake.stops.clear()
+    rig.tick(34)
+    assert rig.runner.link.owed and not rig.fake.position
+
+
+AT_THE_END = """
+import sys, pytest
+class End:
+    def pytest_sessionfinish(self, session):
+        print("closed:", session.items[0].module.LOOP.is_closed())
+sys.exit(pytest.main(sys.argv[1:], plugins=[End()]))
+"""
+
+
+def test_p3_the_shared_loop_is_closed_at_the_end():
+    """Left open, it made Windows end the run with an error although every test had passed."""
+    name = "test_there_is_no_way_to_another_address"
+    words = [AT_THE_END, "-q", "-p", "no:cacheprovider", "-k", name, __file__]
+    done = subprocess.run(
+        [sys.executable, "-c", *words], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0 and "1 passed" in done.stdout and "closed: True" in done.stdout

@@ -19,7 +19,7 @@ import d121_live_orders as pieces
 import d121_small as small
 
 from richletsgo.config import BybitConfig
-from richletsgo.exchange.bybit.rest import RestClient
+from richletsgo.exchange.bybit.rest import RestClient, Transport
 from richletsgo.exchange.contracts import ErrorCode, ExchangeError
 from richletsgo.marketdata.models import to_ms
 
@@ -33,7 +33,8 @@ LOOKS = 3  # tries for one look at an account that does not change meanwhile
 DONE = ("Filled", "Cancelled", "PartiallyFilledCanceled", "Rejected", "Deactivated")
 OPEN = ("New", "PartiallyFilled", "Untriggered", "Triggered")
 SENT, REFUSED, UNKNOWN = "sent", "refused", "unknown"
-PROVEN, FOREIGN, SILENT = "proven", "foreign", "silent"
+PROVEN, FOREIGN, VAGUE, SILENT = "proven", "foreign", "vague", "silent"
+BUSY = (10000, 10002, 10006, 10016, 10429)  # refused before the key itself was looked at
 BROKEN = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
 
 
@@ -118,6 +119,21 @@ class Look:
     whole: bool  # everything since the asked moment was still kept there
 
 
+class Line:
+    """The transport, which also remembers whether the last request was answered at all."""
+
+    def __init__(self, transport: Transport) -> None:
+        self.transport, self.answered = transport, False
+
+    async def request(
+        self, method: str, url: str, headers: Mapping[str, str], body: str | None, timeout: float
+    ) -> tuple[int, bytes]:
+        self.answered = False
+        status, raw = await self.transport.request(method, url, headers, body, timeout)
+        self.answered = status == 200
+        return status, raw
+
+
 @dataclass
 class Exchange:
     rest: RestClient
@@ -125,6 +141,10 @@ class Exchange:
     listed: Mapping[str, feeds.Contract]
     in_time: bool = False
     proven: bool = field(default=False)  # by this key, in this process
+
+    def __post_init__(self) -> None:
+        self.line = Line(self.rest.transport)
+        self.rest.transport = self.line
 
     def now(self) -> int:
         return to_ms(self.rest.clock.now()) + self.rest.clock_offset_ms
@@ -161,19 +181,21 @@ class Exchange:
         self.in_time = abs(self.rest.clock_offset_ms) + (end - start) // 2 <= CLOCK_LIMIT
 
     async def identify(self) -> str:
-        """Whether this key belongs to the expected account and can only trade (L22)."""
-        try:
-            who = (await self._ask("/v5/user/query-api", {}))["result"]
-            rights = who["permissions"]
-            allowed = set(rights["ContractTrade"]) >= {"Order", "Position"}
-            if type(who["userID"]) is not int or type(who["readOnly"]) is not int:
-                raise ValueError
-            right = str(who["userID"]) == self.account and allowed and not who["readOnly"]
-            right = right and not rights.get("Wallet")  # neither withdrawals nor transfers
-        except (Unclear, *BROKEN):
-            return SILENT
-        self.proven = right
-        return PROVEN if right else FOREIGN
+        """Whether this key belongs to the expected account and can only trade (L22).
+
+        Only silence leaves an earlier proof as it was. Any answer that is not the whole proof
+        takes it back, and one bad sign is enough whatever else is missing.
+        """
+        reply = await self.rest.call("GET", "/v5/user/query-api", {})
+        if isinstance(reply, ExchangeError):
+            busy = reply.message in [f"Bybit retCode={code}" for code in BUSY]
+            if busy or not self.line.answered:
+                return SILENT
+            self.proven = False
+            return VAGUE
+        found = identity(reply["result"], self.account)
+        self.proven = found == PROVEN
+        return found
 
     # one look
 
@@ -215,7 +237,7 @@ class Exchange:
             at = self.now()
             stops = await self._stops()
             first = max(since, at - RECENT)
-            fills, stopped = await self._fills(first, at)
+            fills, stopped = await self.fills(first, at)
             settlements, moved = await self._log(first, at)
             info = await self._ask("/v5/account/info", {})
             after = await self._holdings()
@@ -235,9 +257,7 @@ class Exchange:
         except BROKEN as problem:
             raise Unclear(f"stops: {problem}") from None
 
-    async def _fills(
-        self, since: int, until: int
-    ) -> tuple[tuple[ledger.Fill, ...], frozenset[str]]:
+    async def fills(self, since: int, until: int) -> tuple[tuple[ledger.Fill, ...], frozenset[str]]:
         asked = {"category": "linear", "settleCoin": "USDT", "startTime": since}
         rows = await self._rows("/v5/execution/list", {**asked, "endTime": until}, 100)
         try:
@@ -395,6 +415,19 @@ class Exchange:
         except BROKEN as problem:
             raise Unclear(f"{symbol} settlement: {problem}") from None
 
+    async def due(self, symbol: str, at: int) -> bool | None:
+        """Whether this moment was a settlement of the contract. None: the exchange cannot say."""
+        try:
+            asked = {"category": "linear", "symbol": symbol}
+            (row,) = (await self._ask("/v5/market/tickers", asked, public=True))["result"]["list"]
+            coming = int(row["nextFundingTime"])
+            before = coming - int(row["fundingIntervalHour"]) * live.HOUR
+            if row["symbol"] != symbol or not before < coming:
+                return None
+        except (Unclear, *BROKEN):
+            return None
+        return before == at if before <= at < coming else None
+
     # what changes something: sent once, whatever comes back
 
     async def _tell(self, path: str, body: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -452,6 +485,22 @@ def blank(row: Mapping[str, Any]) -> bool:
     )
 
 
+def identity(who: Mapping[str, Any], account: str) -> str:
+    """Another account or a forbidden right counts at once, a missing part proves nothing."""
+    rights = who.get("permissions")
+    rights = rights if isinstance(rights, dict) else {}
+    number, reads, trade = who.get("userID"), who.get("readOnly"), rights.get("ContractTrade")
+    if number is not None and str(number) != account:
+        return FOREIGN
+    if rights.get("Wallet") or reads:  # neither withdrawals nor transfers
+        return FOREIGN
+    if type(number) is not int or type(reads) is not int or rights.get("Wallet") != []:
+        return VAGUE
+    if not isinstance(trade, list) or any(not isinstance(r, str) for r in trade):
+        return VAGUE
+    return PROVEN if {"Order", "Position"} <= set(trade) else FOREIGN
+
+
 def free_margin(coin: Mapping[str, Any]) -> Decimal | None:
     """The documented balance for new isolated positions. An empty part leaves it unknown."""
     try:
@@ -478,10 +527,13 @@ def stop_of(row: Mapping[str, Any]) -> pieces.Stop:
 
 
 def fill_of(row: Mapping[str, Any]) -> ledger.Fill:
-    """An execution. One that is no trade of an order keeps a name that nobody owns (L17)."""
+    """An execution. One that is no trade of an order keeps a name that nobody owns (L17).
+
+    A stop loss goes by the exchange's own number: that is how the stop itself is known.
+    """
     if row.get("feeCurrency") not in (None, "", "USDT"):
         raise ValueError("a fee in another currency")
-    trade = row["execType"] == "Trade"
+    trade, stop = row["execType"] == "Trade", row.get("stopOrderType") == "StopLoss"
     if type(row["seq"]) is not int:
         raise ValueError("an execution without its place")
     return ledger.Fill(
@@ -489,7 +541,7 @@ def fill_of(row: Mapping[str, Any]) -> ledger.Fill:
         row["seq"],
         int(row["execTime"]),
         row["symbol"],
-        (row.get("orderLinkId") or row["orderId"])
+        (row["orderId"] if stop else row.get("orderLinkId") or row["orderId"])
         if trade
         else f"{row['execType']}:{row['execId']}",
         signed(number(row["execQty"]), row["side"]),
