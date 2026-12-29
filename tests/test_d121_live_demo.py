@@ -2324,11 +2324,111 @@ def test_r2_a_what_was_due_outlives_the_plan_that_named_it(rig):
         coming(rig, hours, 1)
         rig.tick()
     assert len(rig.runner.link.plans[X]) == run.PLANS
-    assert not rig.runner._was_due(X, live.hour_ms(MONDAY + 2))
+    assert all(live.hour_ms(MONDAY + 2) not in plan[2:] for plan in rig.runner.link.plans[X])
     rig.runner.link.again[X] = MONDAY + 2  # a late fill does not make it uncertain either
     rig.to(MONDAY + 2, 700_000)
     rig.tick(2)
     assert rig.runner.link.owed == {name: True}
+
+
+def hourly(rig, hours, *, first, rate="0.0001"):
+    """A settlement every hour, each announced; all but the first are published."""
+    for n in range(hours):
+        at = MONDAY + 2 + n
+        coming(rig, n + 1, 1)
+        if n:
+            rig.fake.rates[X, live.hour_ms(at)] = D(rate)
+        rig.to(at, 30_000)
+        rig.tick()
+    assert f"{X}@{first}" not in {*rig.runner.link.owed, *rig.desk.journal.fundings}
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("hours", [8, 30])
+def test_r3_a_what_was_due_is_known_even_when_it_did_not_seem_to_matter(rig, restart, hours):
+    """Only a late fill shows that they cancelled out; the plans have long changed by then."""
+    at = live.hour_ms(MONDAY + 2)
+    entered(rig, r={X: 0.4})
+    size = rig.held()[0]
+    show = by_hand(rig, f"dD-{MONDAY + 1}-7-{X}", X, -size, at - 1, listed=False)
+    coming(rig, 0, 1)
+    rig.tick()
+    hourly(rig, hours, first=at)
+    count = len(rig.desk.journal.fundings)
+    if restart:
+        rig.start()
+    show()
+    rig.tick(2)
+    assert rig.runner.link.owed == {f"{X}@{at}": True} and not rig.runner._settled()
+    assert "a settlement is not known" in rig.desk.halts("R")
+    assert len(rig.desk.journal.fundings) == hours - 1 >= count
+    if restart:
+        rig.start()
+    rig.fake.rates[X, at] = D("0.001")
+    rig.tick(3)
+    side, paid = rig.desk.books.side, size * 100 * (D("0.001") + (hours - 1) * D("0.0001"))
+    assert len(rig.desk.journal.fundings) == hours and rig.runner._settled()  # each once
+    assert side["R"].funding == -side["D"].funding == -paid
+
+
+def test_r3_a_a_plan_that_was_seen_long_ago_counts_after_a_long_silence(rig):
+    level(rig)
+    coming(rig, 0)
+    rig.to(MONDAY + 1, 700_000)
+    rig.tick()
+    rig.later(6 * live.DAY + 20 * live.HOUR)  # the program did not run
+    coming(rig, 7 * 24)
+    rig.start()
+    rig.tick(2)
+    assert rig.runner.link.owed[f"{X}@{live.hour_ms(MONDAY + 2)}"] is True
+
+
+def test_r3_a_what_is_owed_does_not_end_with_the_week(rig):
+    level(rig)
+    coming(rig, 8)
+    rig.tick()
+    coming(rig, 500)
+    name = f"{X}@{live.hour_ms(MONDAY + 2)}"
+    for _ in range(3):
+        rig.later(3 * live.DAY)
+        rig.runner.link.known = rig.fake.now() - 60_000  # it was running all the time
+        rig.tick(2)
+    assert live.hour_ms(MONDAY + 2) not in rig.runner.link.due[X]
+    assert rig.runner.link.owed[name] is True
+
+
+def test_r3_a_what_no_late_fill_can_reach_any_more_is_forgotten(rig):
+    entered(rig, r={X: 0.4})
+    for day in range(9):
+        coming(rig, 24 * day, 24)
+        rig.to(MONDAY + 1 + 24 * day, 700_000)
+        rig.tick(2)
+    now, due = rig.fake.now(), rig.runner.link.due[X]
+    assert due == [live.hour_ms(MONDAY + 2 + 24 * day) for day in range(1, 9)]
+    assert min(due) >= now - 7 * live.DAY
+
+
+def test_r3_b_only_our_own_settlement_can_be_taken_back(rig):
+    at = live.hour_ms(MONDAY + 2)
+    level(rig)
+    rig.fake.rates[X, at] = D("0.001")
+    rig.tick(2)
+    desk, name = rig.desk, f"{X}@{at}"
+    ours = desk.journal.fundings[name]
+    before = desk.books.side["R"].funding
+    real = dataclasses.replace(ours, id="f0", amount=D("-0.01"))
+    lookalike = dataclasses.replace(ours, at=at + live.HOUR, id=f"{X}@{at + live.HOUR}")
+    lookalike = dataclasses.replace(lookalike, amount=D("-0.01"))
+    misnamed = dataclasses.replace(ours, id="other")
+    for paid in (real, lookalike, misnamed):
+        desk.journal.fundings[paid.id] = paid
+        with pytest.raises(rules.Hold):
+            desk.unsettle(paid.id)
+        assert desk.journal.fundings.pop(paid.id) == paid
+    assert before < 0 and desk.books.side["R"].funding == before
+    for _ in range(2):  # the second time there is nothing to take back
+        desk.unsettle(name)
+        assert name not in desk.journal.fundings and desk.books.side["R"].funding == 0
 
 
 def test_r2_c_what_is_listed_late_everywhere_is_still_found(rig):

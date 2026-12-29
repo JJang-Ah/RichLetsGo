@@ -406,9 +406,17 @@ class Desk:
         self._changed()
 
     def unsettle(self, name: str) -> None:
-        """Take back a settlement between the books: a late fill shows a real position there."""
-        if self.journal.fundings.pop(name, None) is not None:
-            self._changed()
+        """Take back a settlement between the books: a late fill shows a real position there.
+
+        Only one of our own. What the exchange has paid or charged stays, whatever its name.
+        """
+        paid = self.journal.fundings.get(name)
+        if paid is None:
+            return
+        if paid.amount is not None or name != f"{paid.symbol}@{paid.at}":
+            raise rules.Hold(f"{name} is a settlement of the account itself")
+        del self.journal.fundings[name]
+        self._changed()
 
     def finish(self, order: str, filled: Decimal) -> None:
         """The exchange has ended this order. It counts as done once its executions are here."""

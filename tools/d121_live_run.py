@@ -160,6 +160,7 @@ class Link:
     owed: dict[str, bool] = field(default_factory=dict)  # unknown between the books; surely due?
     again: dict[str, int] = field(default_factory=dict)  # changed by a late fill from this hour on
     plans: dict[str, list[list[int]]] = field(default_factory=dict)  # first and last seen, plan
+    due: dict[str, list[int]] = field(default_factory=dict)  # settlements that a plan has named
     apart: int = 0  # since when an execution may be missing, as the positions differ
     absent: dict[str, int] = field(default_factory=dict)  # sent, but the user found no such order
     asked: dict[str, list[tuple[str, int]]] = field(default_factory=dict)  # stop price, last fill
@@ -579,7 +580,7 @@ class Runner:
                 none = self._passed_by(symbol, at) or now - at >= SETTLED
         except bybit.Unclear as problem:
             print("no clear answer:", problem, file=sys.stderr)
-        link.owed[name] = link.owed[name] or self._was_due(symbol, at)
+        link.owed[name] = link.owed[name] or at in link.due.get(symbol, [])
         if found is not None:
             paid = ledger.Funding(name, at, symbol, *found, None)
             self._book(name, partial(self.desk.settle, paid))
@@ -590,23 +591,25 @@ class Runner:
             self.tell(desk_warning(self.desk, name, text, now))
 
     def _plan(self, symbol: str, seen: bybit.Schedule | None) -> None:
-        """Remember from when to when the same plan was seen; a changed one never replaces it."""
+        """Remember from when to when the same plan was seen, and every settlement it named.
+
+        The named ones are kept for as long as a late execution can still show that the
+        strategies cancelled out there, however often the plan changes meanwhile.
+        """
         if seen is None:
             return
-        at, coming, every = seen
-        plans = self.link.plans.setdefault(symbol, [])
+        link, (at, coming, every) = self.link, seen
+        named = {*link.due.get(symbol, []), coming}
+        if coming - every <= at:
+            named.add(coming - every)
+        first = self.exchange.now() - 7 * live.DAY  # older executions cannot be read (RECENT)
+        link.due[symbol] = sorted(t for t in named if t >= first)
+        plans = link.plans.setdefault(symbol, [])
         if plans and plans[-1][2:] == [coming, every]:
             plans[-1][1] = max(plans[-1][1], at)
         else:
             plans.append([at, at, coming, every])
             del plans[:-PLANS]
-
-    def _was_due(self, symbol: str, at: int) -> bool:
-        """Any plan that named this moment, before it or as the last settlement after it."""
-        return any(
-            coming == at or (last >= at and coming - every == at)
-            for _, last, coming, every in self.link.plans.get(symbol, [])
-        )
 
     def _passed_by(self, symbol: str, at: int) -> bool:
         """The same plan was seen before and after this moment, and it had none in between."""
