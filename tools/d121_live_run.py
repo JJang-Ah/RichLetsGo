@@ -330,6 +330,7 @@ class Runner:
         self.config, self.store, self.exchange, self.watcher = config, store, exchange, watcher
         self.signal, self.limits, self.others = signal, config.limits, others
         self.intruder, self.guarded = "", -guard.LOOK
+        self.foreign = ""  # an open order that is not ours, by the exchange's number
         self.desk = live.Desk(config.limits, bybit.ENV, config.fingerprint(), state, exchange.now())
         self.contracts: dict[str, tuple[int, live.Contract]] = {}
         self.clocked = -FRESH
@@ -380,6 +381,8 @@ class Runner:
         self._failing(look)
         signal = self.signal(exchange.now())
         facts = await self._facts(look, signal)
+        facts = replace(facts, compared=await self._orders(look))
+        self._before(look)
         now = exchange.now()
         try:
             actions = desk.step(now, facts, signal)
@@ -421,6 +424,47 @@ class Runner:
             self.desk.state.paused = True
             text = f"{self.intruder}; new risk is paused until you unpause it"
             self.tell(desk_warning(self.desk, "others", text, now))
+
+    def _before(self, look: bybit.Look | None) -> None:
+        """The last word before anything is decided. Only the demo check has one."""
+
+    def _closed(self) -> str:
+        """Why new risk is over for good in this file, whatever the user asks for."""
+        return "the account is being given back" if self.link.finish else ""
+
+    async def _orders(self, look: bybit.Look | None) -> bool:
+        """Whether every open order was compared with ours. One of somebody else pauses new risk.
+
+        It is never cancelled here. Only the user ends that pause.
+        """
+        if look is None:
+            return False
+        try:
+            rows = await self.exchange.open_orders()
+        except bybit.Unclear as problem:
+            print("no clear answer:", problem, file=sys.stderr)
+            return False
+        self.foreign = next((row.id for row in rows if not self._ours(row)), "")
+        if self.foreign:
+            self.desk.state.paused = True
+            text = "an open order is not ours; new risk is paused until you unpause it"
+            self.tell(desk_warning(self.desk, "foreign order", text, self.exchange.now()))
+        return True
+
+    def _ours(self, row: bybit.Open) -> bool:
+        """By its name, or as a stop that is known or stands where this desk has asked for one.
+
+        Its execution may be listed later than the stop itself, so an order that is still open
+        counts too. Whether a stop covers the position is not asked here.
+        """
+        state, stop = self.desk.state, row.stop
+        if row.name:
+            return row.name in state.orders
+        if row.id in state.stop_ids:
+            return True
+        asked = self._asked(stop.symbol)[1] | {o.stop for o in self.desk.pending(stop.symbol)}
+        kind = (stop.kind, stop.mode, stop.trigger)
+        return kind == ("StopLoss", "Full", "LastPrice") and stop.price in asked - {None}
 
     def _doubt(self, who: str) -> None:
         """What the exchange said about the key, when it said something and it was no proof."""
@@ -553,7 +597,7 @@ class Runner:
         except bybit.Unclear as problem:
             print("no clear answer:", problem, file=sys.stderr)
             return
-        held, prices = self._asked_before(fill)
+        held, prices = self._asked(fill.symbol, fill.seq)
         if (
             stop is not None
             and (stop.kind, stop.mode, stop.trigger) == ("StopLoss", "Full", "LastPrice")
@@ -566,13 +610,14 @@ class Runner:
         ):
             self.desk.know_stop(fill.order, fill.symbol)
 
-    def _asked_before(self, fill: ledger.Fill) -> tuple[Decimal, set[Decimal]]:
-        """The position just before this execution, and the stops we asked for while it lasted."""
+    def _asked(self, symbol: str, until: int | None = None) -> tuple[Decimal, set[Decimal]]:
+        """The position, or the one before an execution, and the stops we asked for meanwhile."""
         journal, orders = self.desk.journal, self.desk.state.orders
-        before = [f for f in journal.fills.values() if f.symbol == fill.symbol]
+        before = [f for f in journal.fills.values() if f.symbol == symbol]
+        until = until or max((f.seq for f in before), default=0) + 1
         held, since, prices = ZERO, 0, set[Decimal]()
         for old in sorted(before, key=lambda f: f.seq):
-            if old.seq >= fill.seq:
+            if old.seq >= until:
                 break
             now = held + old.quantity
             if held * now <= 0:  # it begins here, is over, or has turned
@@ -580,8 +625,8 @@ class Runner:
             held, order = now, orders.get(old.order)
             if order is not None and order.stop is not None:
                 prices.add(order.stop)
-        for price, last in self.link.asked.get(fill.symbol, []):
-            if since <= last < fill.seq:
+        for price, last in self.link.asked.get(symbol, []):
+            if since <= last < until:
                 prices.add(Decimal(price))
         return held, prices
 
@@ -807,27 +852,97 @@ class Runner:
         except sqlite3.Error:
             pass  # the desk's own state has it
 
-    async def _set_stop(self, change: live.SetStop) -> str:
-        """The only way a stop is changed. Returns the answer; empty when nothing was sent."""
-        exchange, link = self.exchange, self.link
-        self._doubt(await exchange.identify())
-        if not exchange.proven:
+    async def _set_stop(self, change: live.SetStop, strict: bool = False) -> str:
+        """The only way a stop is changed. Returns the answer; empty when nothing was sent.
+
+        Protection goes out with an earlier proof of the account and without a file that can be
+        written. `strict` is for a change that nobody needs: it is not sent unless everything is
+        read anew, fits, and was saved first.
+        """
+        exchange, link, state = self.exchange, self.link, self.desk.state
+        symbol, quote = change.symbol, None
+        if strict:
+            quote = await self._fitting(change)
+            if quote is None:
+                return ""
+        who = await exchange.identify()
+        self._doubt(who)
+        if not exchange.proven or (strict and who != bybit.PROVEN):
             return ""
-        link.unsure[change.symbol] = exchange.now()
-        fills = [f.seq for f in self.desk.journal.fills.values() if f.symbol == change.symbol]
-        asked, basis = link.asked.setdefault(change.symbol, []), (str(change.price), max(fills))
+        before = (
+            link.unsure.get(symbol),
+            list(link.asked.get(symbol, [])),
+            state.closest.get(symbol),
+        )
+        link.unsure[symbol] = exchange.now()
+        fills = [f.seq for f in self.desk.journal.fills.values() if f.symbol == symbol]
+        asked, basis = link.asked.setdefault(symbol, []), (str(change.price), max(fills))
         asked.append(basis)
         del asked[:-20]
-        self._save()
+        if strict:
+            state.closest[symbol] = change.price  # as when the desk itself moves it closer
+        saved = self._save()
+        if quote is not None and not (saved and self._still(change, quote)):
+            self._undo(symbol, before)
+            self._save()
+            return ""
         told = await exchange.set_stop(change)
         if told != bybit.UNKNOWN:
-            del link.unsure[change.symbol]
+            del link.unsure[symbol]
         if told == bybit.REFUSED:
             asked.remove(basis)  # it never stood there
+            if strict:
+                self._undo(symbol, before)
         if told not in (bybit.SENT, bybit.SAME):
-            self.alert(f"the stop of {change.symbol} at {change.price:f} is {told}")
+            self.alert(f"the stop of {symbol} at {change.price:f} is {told}")
         self._save()
         return told
+
+    def _undo(self, symbol: str, before: tuple[int | None, list[Any], Decimal | None]) -> None:
+        """As it was before a change that never left, or was refused."""
+        unsure, self.link.asked[symbol], closest = before
+        self.link.unsure.pop(symbol, None)
+        self.desk.state.closest.pop(symbol, None)
+        if unsure is not None:
+            self.link.unsure[symbol] = unsure
+        if closest is not None:
+            self.desk.state.closest[symbol] = closest
+
+    async def _fitting(self, change: live.SetStop) -> live.Quote | None:
+        """The price behind a change that nobody needs, if the whole account agrees by now."""
+        symbol, state = change.symbol, self.desk.state
+        look = await self._look()
+        why = self._unexplained(look)
+        if look is None or why:
+            return None
+        if not (look.holdings.one_way and look.isolated) or not await self._orders(look):
+            return None
+        if self.foreign or state.watch or state.cleaning or state.clearing:
+            return None
+        position, needed = look.holdings.positions.get(symbol), state.needed.get(symbol)
+        stops = [s for s in look.stops if s.symbol == symbol and s.active]
+        if position is None or needed is None or len(stops) != 1 or stops[0].price != needed:
+            return None
+        if not pieces.covers(stops[0], position, needed):
+            return None
+        if pieces.tighter(position.quantity, change.price, needed) != change.price:
+            return None
+        try:
+            held, leverage = await self.exchange.holding(symbol)
+        except bybit.Unclear:
+            return None
+        if leverage != self.limits.leverage:
+            return None
+        quote = await self.exchange.quote(symbol)
+        if quote is None or held != position.quantity or not self._still(change, quote):
+            return None
+        return quote
+
+    def _still(self, change: live.SetStop, quote: live.Quote) -> bool:
+        """The price is new enough and has not reached that stop."""
+        fresh = self.exchange.now() - quote.at <= self.limits.quote_age
+        net = self.desk.books.position(change.symbol)
+        return fresh and not pieces.passed(net, change.price, quote.last)
 
     # what the user asked for meanwhile
 
@@ -847,8 +962,8 @@ class Runner:
             word, _, name = what.partition(" ")
             paused, order, answer = state.paused, state.orders.get(name), "done"
             clearing = state.clearing, state.clean_reason, self.link.finish
-            if word == "unpause" and self.link.finish:
-                answer = "refused: the account is being given back"
+            if word == "unpause" and self._closed():
+                answer = f"refused: {self._closed()}"
             elif word in ("pause", "unpause"):
                 state.paused = word == "pause"
             elif word == "finish":
@@ -907,10 +1022,12 @@ class Runner:
 
     def _unready(self, look: bybit.Look | None) -> str:
         """What has to be explained before the account can be emptied, or called empty."""
+        return self._unexplained(look) if self.desk.state.paused else "new risk is not paused"
+
+    def _unexplained(self, look: bybit.Look | None) -> str:
+        """What differs between this look and the books, or is still open."""
         desk, state = self.desk, self.desk.state
         trouble: list[str] | None = getattr(desk, "trouble", None)
-        if not state.paused:
-            return "new risk is not paused"
         if look is None or trouble is None:
             return "the account was not compared yet; ask again"
         now, positions = look.holdings, look.holdings.positions

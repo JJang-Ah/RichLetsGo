@@ -1,7 +1,10 @@
 """The scenario of the demo check through the real runner, on an invented exchange (M2-22e, PR 3)."""
 
 import asyncio
+import copy
+import dataclasses
 import json
+import shutil
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -118,6 +121,24 @@ class Stage(Rig):
         self.to(feeds.hour_of(self.fake.now()) + 1, 20_000)
         self.tick(ticks)
 
+    def by_hand(self, symbol, order, part=None, by="CreateByClosing", **change):
+        """A market order of the user in the app, which may be filled in parts."""
+        whole = -self.fake.position[symbol]
+        done = whole if part is None else part
+        row = dict(
+            orderId=order, orderLinkId="", symbol=symbol, qty=str(abs(whole)), createType=by,
+            side="Buy" if whole > 0 else "Sell", orderType="Market", stopOrderType="",
+            orderStatus="Filled" if done == whole else "PartiallyFilled",
+            createdTime=str(self.fake.now()), cumExecQty=str(abs(done)),
+        )  # fmt: skip
+        self.fake.orders[order] = row | change
+        self.fake.trade(symbol, done, order)
+
+    def second_notice(self):
+        self.next()
+        self.later(live.WINDOW)
+        self.tick(3)
+
     def passed(self):
         return [d["step"] for d in self.plan.done]
 
@@ -165,6 +186,36 @@ class Stage(Rig):
         assert self.passed()[-1] == "T7"
 
 
+REACHED = {}
+
+
+def copied(old, folder):
+    """The same moment on files of its own, after a restart of the program."""
+    new = Stage(folder, old.bundle, start=False)
+    old.store.db.commit()
+    for file in old.folder.iterdir():
+        if file.is_file():
+            shutil.copy(file, new.folder / file.name)
+    old.fake.watcher, watcher = None, old.fake.watcher
+    new.fake = copy.deepcopy(old.fake)
+    old.fake.watcher, new.clock = watcher, new.fake.clock
+    new.write_status()
+    new.start()
+    new.tick(2)
+    return new
+
+
+@pytest.fixture
+def t9(tmp_path, tmp_path_factory):
+    """T9 has asked for the closing of B. The way there is walked only once."""
+    if not REACHED:
+        REACHED["T9"] = Stage(tmp_path_factory.mktemp("t9")).reaches("T9")
+        REACHED["T9"].tick(4)
+    s = copied(REACHED["T9"], tmp_path)
+    assert not s.plan.over and len(s.plan.marks["asked"]) == 1
+    return s
+
+
 # --- the whole of both bundles --------------------------------------------------------------
 
 
@@ -184,14 +235,12 @@ def test_bundle_one_from_the_first_entry_to_the_empty_account(tmp_path):
     s.tick(3)
     assert "close YUSDT" in s.alerts()[-1]
     before = s.sent()
-    f.trade(B, -f.position[B], "app1")
+    s.by_hand(B, "app1")
     s.tick(40)
     assert "close XUSDT" not in s.alerts()[-1]
-    s.next()
-    s.later(live.WINDOW)
-    s.tick(3)
+    s.second_notice()
     assert "close XUSDT" in s.alerts()[-1] and not s.plan.over
-    f.trade(A, -f.position[A], "app2")
+    s.by_hand(A, "app2", by="CreateByUser")
     s.tick(5)
     assert not s.plan.over  # the lists of the exchange may still trail
     s.tick(30)
@@ -420,11 +469,21 @@ def test_a_stop_that_fires_in_between_ends_it(tmp_path):
         lambda s: s.fake.price.update({B: D(1)}),
         lambda s: s.fake.stops[B].update(triggerPrice="16.9"),
         lambda s: s.fake.stops[B].update(tpslMode="Partial"),
+        lambda s: setattr(s.fake, "wallet", s.fake.wallet + 1),
+        lambda s: s.fake.outside.update(z=OUTSIDE),
+        lambda s: s.fake.leverage.update({B: D(3)}),
+        lambda s: s.fake.faults.update({QUERY: ["lost"] * 4}),
+        lambda s: setattr(s, "aged", 6000),
+        lambda s: setattr(s.runner, "_save", lambda granted="": False),
     ],
 )
-def test_the_last_questions_come_right_before_the_change(tmp_path, change):
+@pytest.mark.parametrize("stage", ["first", "second"])
+def test_the_last_questions_come_right_before_the_change(tmp_path, change, stage):
     """What differs just before the request keeps it from leaving."""
     s = at_t3(tmp_path)
+    while s.plan.marks.get("stage", "first") != stage:
+        s.tick()
+    s.moves = s.sent(STOP)
     real, asked = s.runner._change_stop, []
 
     async def later(stage):
@@ -433,10 +492,77 @@ def test_the_last_questions_come_right_before_the_change(tmp_path, change):
             change(s)
         await real(stage)
 
-    s.runner._change_stop = later
+    s.runner._change_stop, before = later, None
+    real_quote = s.exchange.quote
+
+    async def quote(symbol):
+        found = await real_quote(symbol)
+        old = getattr(s, "aged", 0) if symbol == B else 0
+        return found and dataclasses.replace(found, at=found.at - old)
+
+    s.exchange.quote = quote
     while not asked:
+        before = unsent(s)
         s.tick()
-    assert s.sent(STOP) == s.moves
+    assert s.sent(STOP) == s.moves and unsent(s) == before
+
+
+def test_a_price_that_grows_old_during_the_last_questions_is_not_used(tmp_path):
+    s = at_t3(tmp_path)
+    before, real, fitting = unsent(s), s.exchange.identify, s.runner._fitting
+
+    async def slow():
+        s.later(6000)
+        return await real()
+
+    async def then(change):
+        found = await fitting(change)
+        assert found
+        s.exchange.identify = slow
+        return found
+
+    s.runner._fitting = then
+    s.tick()
+    assert s.exchange.identify is slow and s.sent(STOP) == s.moves and unsent(s) == before
+
+
+def unsent(s):
+    """What must look as if nothing had been asked for."""
+    link, state = s.runner.link, s.desk.state
+    stage = s.plan.marks.get("stage", "first"), s.plan.marks.get("tries", 0)
+    return stage, list(link.asked.get(B, [])), dict(link.unsure), state.closest.get(B)
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda s: s.fake.faults.update({QUERY: ["lost"] * 4}),
+        lambda s: setattr(s.runner, "_save", lambda granted="": False),
+    ],
+)
+def test_the_exceptions_of_protection_are_not_for_t3(tmp_path, spoil):
+    """Codex's cases: an old proof of the account, and a file that cannot be written."""
+    s = at_t3(tmp_path)
+    before = unsent(s)
+    spoil(s)
+    s.tick(4)
+    assert s.sent(STOP) == s.moves and unsent(s) == before
+
+
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda s: s.fake.faults.update({QUERY: ["lost"] * 20}),
+        lambda s: setattr(s.runner, "_save", lambda granted="": False),
+    ],
+)
+def test_real_protection_keeps_its_exceptions(tmp_path, spoil):
+    s = running(tmp_path)
+    count = s.sent(STOP)
+    spoil(s)
+    s.fake.stops.pop(B)
+    s.tick(3)
+    assert s.sent(STOP) == count + 1 and s.fake.stops[B]
 
 
 # --- what stops the check -------------------------------------------------------------------
@@ -447,6 +573,120 @@ def running(tmp_path, bundle=1):
     s.tick(14)
     s.quiet()
     return s
+
+
+OUTSIDE = dict(
+    orderId="external", orderLinkId="", symbol=A, qty="1", side="Buy", orderType="Limit",
+    orderStatus="New", price="1", cumExecQty="0", createType="CreateByUser",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "change, word",
+    [
+        (lambda s: (setattr(s, "recording", False), s.later(1000)), "registered record"),
+        (lambda s: s.fake.outside.update(z=OUTSIDE), "open order"),
+        (lambda s: s.fake.outside.update(z=OUTSIDE | dict(orderLinkId="mine?")), "open order"),
+        (lambda s: s.fake.trade(B, D("0.1"), "app"), "not ours"),
+        (lambda s: setattr(s.runner, "others", lambda: "the Trader is back"), "Trader"),
+        (lambda s: setattr(s.keep, "leaked", "x"), "sounds secret"),
+    ],
+)
+def test_nothing_new_leaves_in_the_look_that_stops_the_check(tmp_path, change, word):
+    """Codex's case: the late record was found only after the first order had left."""
+    s = Stage(tmp_path)
+    if word == "registered record":  # the look just before found it in time
+        s.fake.clock.set(datetime.fromtimestamp(s.fake.now() / 1000 - 599.5, UTC))
+        s.write_status()
+        s.to(s.plan.h0, 20_000)
+    change(s)
+    s.tick()
+    assert not s.sent() and s.plan.over.startswith("stopped") and word in s.plan.over
+    s.tick(10)
+    assert not s.sent() and list(s.fake.outside) in ([], ["z"])  # and nothing is cancelled
+
+
+def test_a_stop_of_the_check_known_in_between_holds_the_next_order(tmp_path):
+    s = Stage(tmp_path)
+    real = s.exchange.holding
+
+    async def holding(symbol):
+        if s.desk.pending():  # an answer to the last questions before this very order
+            s.keep.leaked = "x"
+        return await real(symbol)
+
+    s.exchange.holding = holding
+    s.tick(6)
+    assert not s.sent() and s.plan.over.startswith("stopped")
+
+
+@pytest.mark.parametrize("again", [False, True])
+@pytest.mark.parametrize("end", ["halt", "miss"])
+def test_a_check_that_is_over_is_not_opened_again(tmp_path, again, end):
+    """Codex's case: `unpause` after a stop sent the next orders."""
+    s = Stage(tmp_path)
+    s.tick()
+    count = s.sent()
+    getattr(s.runner, end)("stop")
+    s.store.wish("unpause", s.fake.now())
+    if again:
+        s.start()
+    s.tick(6)
+    assert s.sent() == count and s.desk.state.paused
+    assert any("refused" in t and "over" in t for t in s.alerts())
+    s.store.wish("unpause", s.fake.now())
+    s.tick(3)
+    assert s.sent() == count and s.desk.state.paused
+    run.leave(s.config, s.store, "finish", "", s.token())
+    s.tick(60)
+    assert s.runner.link.emptied and not s.fake.position  # what is there can still be given back
+
+
+def test_a_stop_is_kept_before_anything_else_happens(tmp_path):
+    """The program is killed right after it has decided to stop."""
+    s = Stage(tmp_path)
+    s.runner.halt("stop")
+    s.start()
+    assert s.plan.over.startswith("stopped") and s.desk.state.paused
+    s.tick(6)
+    assert not s.sent()
+
+
+def test_a_stop_that_could_not_be_kept_whole_still_counts(tmp_path):
+    """Only the plan was written, and not the pause of the desk."""
+    s = Stage(tmp_path)
+    s.runner._save = lambda granted="": False
+    s.runner.halt("stop")
+    s.start()
+    assert s.desk.state.paused
+
+
+def test_open_orders_that_cannot_be_read_only_hold_back_new_risk(tmp_path):
+    s = Stage(tmp_path)
+    real = s.fake.order_realtime
+    s.fake.order_realtime = lambda p: (
+        real(p) if "orderFilter" in p or "settleCoin" not in p else {"list": [{}]}
+    )
+    s.tick(4)
+    assert not s.sent() and not s.plan.over
+    s.fake.order_realtime = real
+    s.tick(10)
+    assert s.sent() and not s.plan.over
+
+
+def silent(s):
+    """Neither the account nor its key can be read, so nothing can be reduced either."""
+    s.exchange.proven, s.fake.faults[QUERY] = False, ["lost"] * 999
+
+
+def test_a_long_silence_of_the_account_ends_the_check(tmp_path):
+    """Codex's case: the timer of a watch goes on while there is no look."""
+    s = running(tmp_path)
+    silent(s)
+    s.tick(29)
+    assert s.runner.seen is None and s.desk.state.watch and not s.plan.over
+    s.tick(4)
+    assert "without a proven stop" in s.plan.over
 
 
 def broken(s):
@@ -684,28 +924,157 @@ def test_a_restart_that_took_too_long_is_asked_for_again(tmp_path):
         (lambda f: f.trade(B, D("0.1"), "app"), "not expected"),
         (lambda f: (f.trade(B, -f.position[B], "a"), f.trade(A, -f.position[A], "b")), "too early"),
         (lambda f: (f.trade(B, -f.position[B], "a"), f.trade(B, D("0.1"), "b")), "not expected"),
+        (lambda f: f.trade(B, -f.position[B], "app", kind="BustTrade"), "not expected"),
+        (lambda f: f.trade(B, -f.position[B], "app", kind="AdlTrade"), "not expected"),
+        (lambda f: f.fire(B), "stop has fired"),
+        (lambda f: f.trade(B, -f.position[B], "app", stop="StopLoss"), "not expected"),
     ],
 )
-def test_any_other_closing_by_hand_stops_the_check(tmp_path, close, word):
-    s = Stage(tmp_path).reaches("T9")
-    s.tick(4)
+def test_any_other_closing_by_hand_stops_the_check(t9, close, word):
+    s = t9
     close(s.fake)
     s.tick(4)
-    assert s.plan.over.startswith("stopped") and word in s.plan.over
+    assert s.plan.over.startswith(("stopped", "incomplete: a stop")) and word in s.plan.over
     s.tick(60)
     assert not s.runner.link.emptied
 
 
-def test_one_closing_may_arrive_in_parts(tmp_path):
-    s = Stage(tmp_path).reaches("T9")
-    s.tick(4)
+def test_one_closing_may_arrive_in_parts(t9):
+    s = t9
     whole = s.fake.position[B]
-    s.fake.trade(B, -D("0.1"), "app")
+    s.by_hand(B, "app", -D("0.1"))
+    s.fake.outside["app"] = s.fake.orders["app"]  # it is open for a moment
     s.tick(2)
     assert not s.plan.over and "first_at" not in s.plan.marks
     s.fake.trade(B, D("0.1") - whole, "app")
     s.tick(2)
+    assert "first_at" not in s.plan.marks  # its own row still says that it is open
+    s.fake.orders["app"] |= dict(orderStatus="Filled", cumExecQty=str(whole))
+    del s.fake.outside["app"]
+    s.tick(2)
     assert not s.plan.over and "first_at" in s.plan.marks
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(by="CreateByLiq"),
+        dict(by="CreateByTakeOver_PassThrough"),
+        dict(by="CreateByAdl_PassThrough"),
+        dict(by="CreateByStopLoss"),
+        dict(by="CreateByAdminClosing"),
+        dict(by=""),  # nothing says where it comes from
+        dict(orderType="Limit"),
+        dict(stopOrderType="StopLoss"),
+        dict(orderLinkId="a-name"),
+        dict(qty="9"),
+        dict(createdTime="1000"),
+    ],
+)
+def test_only_one_market_order_by_hand_is_a_closing(t9, change):
+    s = t9
+    s.by_hand(B, "app", **change)
+    s.tick(3)
+    assert "not one market order by hand" in s.plan.over and s.plan.over.startswith("stopped")
+    s.tick(60)
+    assert not s.runner.link.emptied
+
+
+def test_the_second_closing_is_proven_like_the_first(t9):
+    """Codex's case the other way round: the second one is a liquidation."""
+    s = t9
+    s.by_hand(B, "app1")
+    s.tick(3)
+    s.second_notice()
+    s.fake.trade(A, -s.fake.position[A], "liq", kind="BustTrade")
+    s.tick(60)
+    assert s.plan.over.startswith("stopped") and not s.runner.link.emptied
+
+
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_closing_before_its_notice_does_not_count(t9, which):
+    """It is seen only after the notice, but it was executed before."""
+    s = t9
+    if which:
+        s.by_hand(B, "app1")
+        s.tick(3)
+        s.second_notice()
+    assert len(s.plan.marks["asked"]) == which + 1
+    s.by_hand((B, A)[which], "app")
+    s.fake.fills[-1]["execTime"] = str(s.plan.marks["asked"][which] - 1)
+    s.tick(4)
+    assert "not expected" in s.plan.over and not s.runner.link.emptied
+
+
+def test_a_closing_waits_until_its_origin_is_known(t9):
+    s = t9
+    s.by_hand(B, "app")
+    row = s.fake.orders.pop("app")
+    s.tick(5)
+    assert not s.plan.over and not s.plan.marks["closed"]
+    s.fake.orders["app"] = row  # it was only late
+    s.tick(2)
+    assert s.plan.marks["closed"] == [B] and not s.plan.over
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(orderType="Limit"),
+        dict(symbol=A),
+        dict(side="Buy"),
+        dict(qty="0.1"),
+        dict(orderLinkId="a-name"),
+        dict(stopOrderType="TakeProfit"),
+    ],
+)
+def test_any_other_open_order_stops_t9(t9, change):
+    s = t9
+    row = OUTSIDE | dict(symbol=B, side="Sell", qty=str(s.fake.position[B]), orderType="Market")
+    row["stopOrderType"] = "UNKNOWN"  # as in the examples of the exchange
+    s.fake.outside["z"] = row
+    s.tick(2)
+    assert not s.plan.over
+    s.fake.outside["z"] = row | change
+    s.tick()
+    assert "open order" in s.plan.over
+
+
+def test_the_time_of_a_notice_is_kept_before_it_is_told(t9):
+    s = t9
+    s.by_hand(B, "app1")
+    s.tick(3)
+    real, kept = s.runner.alert, []
+
+    def alert(text, *more):
+        if "close XUSDT" in text:
+            kept.append(len(play.load_plan(s.store).marks["asked"]))
+        real(text, *more)
+
+    s.runner.alert = alert
+    s.second_notice()
+    assert kept == [2]
+
+
+def test_a_closing_without_a_row_ends_it(t9):
+    s = t9
+    s.fake.trade(B, -s.fake.position[B], "app")
+    s.tick(40)
+    assert s.plan.over.startswith("stopped")
+
+
+def test_the_other_holding_is_still_watched_during_t9(t9):
+    """Codex's case: B was closed by hand, and the stop of A is not confirmed any more."""
+    s = t9
+    s.by_hand(B, "app")
+    s.tick(35)
+    assert not s.plan.over and B in s.desk.state.watch  # B itself is explained
+    s.fake.stops.pop(A)
+    silent(s)
+    s.tick(29)
+    assert not s.plan.over
+    s.tick(4)
+    assert "without a proven stop" in s.plan.over
 
 
 # --- beginning ------------------------------------------------------------------------------

@@ -9,6 +9,8 @@ below are for this check only and are no proposal for operating values.
 import asyncio
 import hashlib
 import json
+import sqlite3
+import sys
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import asdict, dataclass, field
@@ -51,6 +53,9 @@ MOVING = frozenset(
     "/v5/" + p for p in ("market/time", "market/tickers", "position/list", "account/wallet-balance")
 )
 CLOSER = 3  # ticks that the stop has to move in T2
+UNEXPECTED = "an execution that was not expected"
+ORDINARY = (None, "", "UNKNOWN")  # what an order that is no stop says about its kind
+BY_HAND = ("CreateByClosing", "CreateByUser")  # neither a liquidation, ADL nor a stop
 
 
 # --- what is asked, kept and withheld -------------------------------------------------------
@@ -395,6 +400,8 @@ class Player(run.Runner):
         self.quotes: dict[str, live.Quote] = {}
         self.seen: bybit.Look | None = None
         self.saved = ""
+        if plan.over:  # nothing that was asked for in between opens it again
+            self.desk.state.paused = True
 
     @property
     def pair(self) -> tuple[str, str]:
@@ -459,6 +466,7 @@ class Player(run.Runner):
 
     async def tick(self) -> bool:
         """The real look in the middle. Whatever fails around it never keeps protection waiting."""
+        self.seen = None  # without a new look nothing is judged by an old one
         try:
             await self._prices()
             self._turn()
@@ -474,6 +482,28 @@ class Player(run.Runner):
             self.halt(f"the check itself failed: {guard.where(problem)}")
         self._save()  # also a pause that was decided only now
         return soon
+
+    def _before(self, look: bybit.Look | None) -> None:
+        """What is known by now stops the check before anything new can be decided."""
+        try:
+            self._watch_out()
+        except Exception as problem:
+            self.halt(f"the check itself failed: {guard.where(problem)}")
+
+    def _ours(self, row: bybit.Open) -> bool:
+        """Also the closing that T9 has asked for, while it is being filled; it is proven later."""
+        marks, stop = self.plan.marks, row.stop
+        if self.plan.now.name == "T9" and marks.get("asked") and not row.name:
+            symbol, change = marks["expected"][len(marks["asked"]) - 1]
+            asked = (stop.symbol, stop.quantity) == (symbol, Decimal(change))
+            plain = row.kind == "Market" and stop.kind in ORDINARY
+            if asked and plain and symbol not in marks["closed"]:
+                return True
+        return super()._ours(row)
+
+    def _closed(self) -> str:
+        over = self.plan.over
+        return super()._closed() or (f"this bundle is over ({over})" if over else "")
 
     async def _prices(self) -> None:
         found = await asyncio.gather(*(self.exchange.quote(s) for s in self.pair))
@@ -565,14 +595,24 @@ class Player(run.Runner):
         """Stop the check. Protection goes on, and new risk stays paused until the end."""
         if not self.plan.over.startswith("stopped"):
             self.plan.over = f"stopped: {text}"
+            self._close()
             self.alert(f"the check is stopped: {text}")
         self.desk.state.paused = True
+
+    def _close(self) -> None:
+        """Kept at once: a program that ends right here must not go on later."""
+        self.desk.state.paused = True
+        try:
+            self._keep_plan()
+        except sqlite3.Error as problem:
+            print("the check's end could not be kept:", type(problem).__name__, file=sys.stderr)
+        self._save()
 
     def miss(self, text: str) -> None:
         """This bundle cannot show everything. What is held can be given back with `finish`."""
         if not self.plan.over:
             self.plan.over = f"incomplete: {text}"
-            self.desk.state.paused = True
+            self._close()
             self.alert(f"{self.plan.now.name} is incomplete: {text}")
 
     def _doubt(self, who: str) -> None:
@@ -586,14 +626,17 @@ class Player(run.Runner):
         closing = plan.now.name == "T9" and "expected" in plan.marks
         if self.intruder:
             self.halt(self.intruder)
+        if self.foreign:
+            self.halt("an open order that is not ours")
         if self.keep.leaked:
             self.halt(f"an answer of {self.keep.leaked} had a field that sounds secret")
         if ledger.EMERGENCY in kinds:
             self.halt("an emergency reduction was needed")
         if desk.state.strange and not closing:
             self.halt("an execution that is not ours")
-        since = [w.since for w in desk.state.watch.values()]
-        if since and now - min(since) > NAKED and not closing and self.seen is not None:
+        by_hand = plan.marks.get("closed", []) if closing else []  # proven, and only these
+        since = [w.since for s, w in desk.state.watch.items() if s not in by_hand]
+        if since and now - min(since) > NAKED:  # also while the account does not answer
             self.halt("a position was without a proven stop for more than 30 seconds")
         if plan.bundle == 1 and ledger.STOP in kinds:
             self.miss("a stop has fired")
@@ -617,7 +660,11 @@ class Player(run.Runner):
         if why:
             self.halt(why)
             return why
-        return await super()._refusal(order, quote)
+        why = await super()._refusal(order, quote)
+        new = self._strategic(order.id) and self._risky(order)  # protection is never held back
+        if not why and new and (self.plan.over or self.keep.leaked):
+            return "the check is over"  # known only since this order was decided
+        return why
 
     def _beyond(self, order: live.Send, quote: live.Quote | None) -> str:
         """Nothing outside the two contracts, and new risk only up to the limits of this check."""
@@ -637,11 +684,11 @@ class Player(run.Runner):
             return f"{order.id} would go beyond the limits of this check"
         return ""
 
-    async def _set_stop(self, change: live.SetStop) -> str:
+    async def _set_stop(self, change: live.SetStop, strict: bool = False) -> str:
         if change.symbol not in self.pair:
             self.halt(f"{change.symbol} is not a contract of this check")
             return ""
-        return await super()._set_stop(change)
+        return await super()._set_stop(change, strict)
 
     # what was shown
 
@@ -790,33 +837,16 @@ class Player(run.Runner):
             self.miss("the closer stop did not appear")
 
     async def _change_stop(self, stage: str) -> None:
-        """Everything that may have changed is asked for again, then the runner's path sends it."""
-        desk, link, b, marks = self.desk, self.link, self.plan.b, self.plan.marks
-        look = await self._look()
-        if look is None or desk.pending() or b in link.unsure or desk.state.strange:
+        """The price is chosen here. Whether it may leave is asked anew on the runner's way."""
+        desk, b, marks = self.desk, self.plan.b, self.plan.marks
+        (stop,) = self._stops_of(b)
+        if stop.price is None or stop.price != desk.state.needed.get(b):
             return
-        position = look.holdings.positions.get(b)
-        stops = [s for s in look.stops if s.symbol == b and s.active]
-        if position is None or position.quantity != desk.books.position(b) or len(stops) != 1:
-            return
-        stop, needed = stops[0], desk.state.needed.get(b)
-        if stop.price is None or stop.price != needed or not pieces.covers(stop, position, needed):
-            return
-        net, tick = position.quantity, self.contracts[b][1].tick
         price = stop.price
         if stage == "second":
-            price += tick.copy_sign(net)
+            price += self.contracts[b][1].tick.copy_sign(desk.books.position(b))
             if stop.price != Decimal(marks["price"]):
                 return self.miss("the stop has moved between the two requests")
-        try:
-            held, _ = await self.exchange.holding(b)
-        except bybit.Unclear:
-            return
-        quote = await self.exchange.quote(b)
-        if held != net or quote is None or pieces.passed(net, price, quote.last):
-            return
-        if pieces.tighter(net, price, stop.price) != price:
-            return self.miss("this would loosen the stop")
         before = dict(marks)
         marks |= {"stage": f"{stage} asked", "at": self.exchange.now(), "told": bybit.UNKNOWN}
         marks |= {"id": stop.id}
@@ -824,10 +854,9 @@ class Player(run.Runner):
             marks |= {"price": str(price), "tries": marks.get("tries", 0) + 1}
         else:
             marks["wanted"] = str(price)
-            desk.state.closest[b] = price  # as when the desk itself moves it closer
         self._keep_plan()  # a program that ends here knows that something may have left
-        told = await self._set_stop(live.SetStop(b, price))
-        if not told:  # the account could not be proven again: nothing was sent
+        told = await self._set_stop(live.SetStop(b, price), strict=True)
+        if not told:  # nothing was sent; the next look tries again
             self.plan.marks = before
             return
         marks |= {"told": told, "at": self.exchange.now()}
@@ -983,25 +1012,22 @@ class Player(run.Runner):
                 books = self.desk.books
                 expected = [[s, str(-books.position(s))] for s in (self.plan.b, self.plan.a)]
                 marks |= {"expected": expected, "orders": len(self.desk.state.orders)}
-                self._keep_plan()
+                marks |= {"asked": [], "proof": {}, "closed": []}
                 self._ask_to_close(0)
             return
         if look is None:
             return
         if len(self.desk.state.orders) != marks["orders"]:
             return self.halt("this program sent an order after the closing by hand")
-        found = self._by_hand(look)
-        if found is None:
-            return self.halt("an execution that was not expected")
-        if len(found) > 1 and "second" not in marks:
-            return self.halt("the second contract was closed too early")
+        found = await self._by_hand(look)
+        if isinstance(found, str):
+            return self.halt(found)
         if found and "first_at" not in marks:
             marks["first_at"] = found[0]
         if "first_at" in marks and "second" not in marks:
             hour = feeds.hour_of(marks["first_at"]) + 1  # nothing may buy it back in this one
             if now >= live.hour_ms(hour) + live.WINDOW and self.desk.state.planned >= hour:
                 marks["second"] = now
-                self._keep_plan()
                 self._ask_to_close(1)
         if len(found) == 2:
             if not await self.nothing(look):
@@ -1012,33 +1038,65 @@ class Player(run.Runner):
 
     def _ask_to_close(self, index: int) -> None:
         symbol, change = self.plan.marks["expected"][index]
+        self.plan.marks["asked"].append(self.exchange.now())  # nothing before this can be meant
+        self._keep_plan()
         side = "buy" if Decimal(change) > 0 else "sell"
         self.alert(
             f"T9: close {symbol} completely by hand now, with one market order "
             f"({side} {abs(Decimal(change))}), and nothing else"
         )
 
-    def _by_hand(self, look: bybit.Look) -> list[int] | None:
-        """When the expected closings happened, in their order. None: something else happened."""
+    async def _by_hand(self, look: bybit.Look) -> list[int] | str:
+        """When the expected closings were over, in their order. A text: something else happened."""
         strange, orders = self.desk.state.strange, dict[str, list[ledger.Fill]]()
+        marks, out = self.plan.marks, list[int]()
         fills = [f for f in look.fills if f.id in strange]
         if len(fills) != len(strange):
-            return None  # it cannot be read any more, or it is no execution
+            return UNEXPECTED  # it cannot be read any more, or it is no execution
         for fill in fills:
             orders.setdefault(fill.order, []).append(fill)
-        expected, out = self.plan.marks["expected"], list[int]()
-        if len(orders) > len(expected):
-            return None
-        for (symbol, change), parts in zip(expected, orders.values(), strict=False):
+        if len(orders) > len(marks["asked"]):
+            whole = len(orders) == 2 and {f.symbol for f in fills} == set(self.pair)
+            return "the second contract was closed too early" if whole else UNEXPECTED
+        rows = zip(marks["expected"], marks["asked"], orders.items(), strict=False)
+        for (symbol, change), asked, (name, parts) in rows:
             total, wanted = sum((f.quantity for f in parts), ZERO), Decimal(change)
+            last = max(f.at for f in parts)
+            # A liquidation or ADL has its kind before its number, a stop is named by the exchange.
+            if ":" in name or name in look.stopped or min(f.at for f in parts) < asked:
+                return UNEXPECTED
             if any(f.symbol != symbol or f.quantity * wanted <= 0 for f in parts):
-                return None
-            if total != wanted:  # one order can arrive in parts
-                last = max(f.at for f in parts)
-                part = abs(total) < abs(wanted) and look.at - last < NAKED
-                return out if part else None
-            out.append(max(f.at for f in parts))
+                return UNEXPECTED
+            if abs(total) > abs(wanted):
+                return UNEXPECTED
+            proven = total == wanted and await self._proven(name, symbol, wanted, asked)
+            if proven is None:
+                return "a closing that was not one market order by hand"
+            if not proven:  # one order can arrive in parts, and its own row may come later
+                return out if look.at - last < NAKED else "a closing that cannot be proven"
+            out.append(last)
         return out
+
+    async def _proven(self, name: str, symbol: str, wanted: Decimal, asked: int) -> bool | None:
+        """Whether one market order by hand has closed it. False: not shown yet. None: no."""
+        marks = self.plan.marks
+        if name in marks["proof"]:
+            return True
+        try:
+            order = await self.exchange.placed(symbol, name)
+        except bybit.Unclear:
+            return False
+        if order is None or order.status in bybit.OPEN:
+            return False
+        if order.kind != "Market" or order.by not in BY_HAND or order.name or order.at < asked:
+            return None
+        if order.stop not in ORDINARY or order.status != "Filled":
+            return None
+        if order.quantity != wanted or order.filled != wanted:
+            return None
+        marks["proof"][name] = {"by": order.by, "at": order.at}
+        marks["closed"].append(symbol)
+        return True
 
     # bundle 2
 

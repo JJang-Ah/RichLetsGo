@@ -130,6 +130,7 @@ class Facts:
     unsure: frozenset[str] = frozenset()  # a stop change without an answer
     settled: bool = True  # False: what the two books owe each other is not known yet
     heard: bool = True  # False: the user's commands cannot be read or kept
+    compared: bool = True  # False: the open orders cannot be read, so one may not be ours
 
 
 # --- what comes out -------------------------------------------------------------------------
@@ -894,6 +895,7 @@ class Desk:
             "the available margin is unknown": self._available() is None,
             "a settlement is not known": not self.facts.settled,
             "the user's commands cannot be read": not self.facts.heard,
+            "the open orders cannot be compared": not self.facts.compared,
             "no targets": isinstance(self.signal, targets.Missing),
             UNEQUAL: bool(self.trouble),
             "an order has no answer": any(o.lost for o in state.orders.values()),

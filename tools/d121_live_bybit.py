@@ -128,6 +128,30 @@ class Look:
     first: int  # executions and the log were read from here on
 
 
+@dataclass(frozen=True)
+class Open:
+    """An order of any kind that has not ended."""
+
+    id: str  # the exchange's number
+    name: str  # ours, if it is ours
+    kind: str  # Market or Limit
+    stop: pieces.Stop  # what it says as a stop order; mostly empty for an ordinary one
+
+
+@dataclass(frozen=True)
+class Placed:
+    """How an order came about, as the exchange tells it."""
+
+    at: int
+    kind: str  # Market or Limit
+    by: str  # createType; empty when it is not stated
+    stop: str  # stopOrderType
+    name: str
+    status: str
+    quantity: Decimal  # signed
+    filled: Decimal
+
+
 Schedule = tuple[int, int, int]  # when it was seen, the next settlement, ms between two of them
 
 
@@ -338,10 +362,45 @@ class Exchange:
         except BROKEN as problem:
             raise Unclear(f"{order_id}: {why(problem)}") from None
 
+    async def placed(self, symbol: str, order_id: str) -> Placed | None:
+        """An order that this desk has not sent. None: it is not shown."""
+        row = await self._order(symbol, {"orderId": order_id})
+        if row is None:
+            return None
+        try:
+            return Placed(
+                int(row["createdTime"]),
+                str(row["orderType"]),
+                str(row.get("createType") or ""),
+                str(row.get("stopOrderType") or ""),
+                str(row.get("orderLinkId") or ""),
+                str(row["orderStatus"]),
+                signed(number(row["qty"]), row["side"]),
+                signed(number(row["cumExecQty"]), row["side"]),
+            )
+        except BROKEN as problem:
+            raise Unclear(f"{order_id}: {why(problem)}") from None
+
+    async def open_orders(self) -> tuple[Open, ...]:
+        """Everything that is open, whatever its kind: without a filter nothing is left out."""
+        asked = {"category": "linear", "settleCoin": "USDT", "openOnly": 0}
+        rows = await self._rows("/v5/order/realtime", asked)
+        try:
+            return tuple(
+                Open(
+                    str(r["orderId"]),
+                    str(r.get("orderLinkId") or ""),
+                    str(r.get("orderType") or ""),
+                    stop_of(r),
+                )
+                for r in rows
+            )
+        except BROKEN as problem:
+            raise Unclear(f"open orders: {why(problem)}") from None
+
     async def count_orders(self) -> int:
         """Open orders of any kind, before an account is taken over (L3)."""
-        asked = {"category": "linear", "settleCoin": "USDT", "openOnly": 0}
-        return len(await self._rows("/v5/order/realtime", asked))
+        return len(await self.open_orders())
 
     # contracts and prices
 
