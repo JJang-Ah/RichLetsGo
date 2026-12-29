@@ -128,6 +128,8 @@ class Facts:
     modes: bool = True  # one-way and isolated
     answered: bool = True  # False: positions and stops could not be read this time
     unsure: frozenset[str] = frozenset()  # a stop change without an answer
+    settled: bool = True  # False: what the two books owe each other is not known yet
+    heard: bool = True  # False: the user's commands cannot be read or kept
 
 
 # --- what comes out -------------------------------------------------------------------------
@@ -388,6 +390,9 @@ class Desk:
                 state.needed[fill.symbol] = pieces.tighter(net, known.stop, old)
             seen = fill.at if fill.at < self.started else now
             state.watch.setdefault(fill.symbol, Watch(seen))
+        if known is not None and known.final is not None:
+            if abs(journal.filled(known.id)) > abs(known.final):
+                known.final, known.lost = None, True  # it had not ended like that: ask again
 
     def _contract_of(self, order: str) -> str | None:
         """The contract that an order of ours was made for."""
@@ -398,6 +403,19 @@ class Desk:
 
     def settle(self, funding: ledger.Funding) -> None:
         self.journal.add_funding(funding)
+        self._changed()
+
+    def unsettle(self, name: str) -> None:
+        """Take back a settlement between the books: a late fill shows a real position there.
+
+        Only one of our own. What the exchange has paid or charged stays, whatever its name.
+        """
+        paid = self.journal.fundings.get(name)
+        if paid is None:
+            return
+        if paid.amount is not None or name != f"{paid.symbol}@{paid.at}":
+            raise rules.Hold(f"{name} is a settlement of the account itself")
+        del self.journal.fundings[name]
         self._changed()
 
     def finish(self, order: str, filled: Decimal) -> None:
@@ -825,7 +843,8 @@ class Desk:
             limit = limits.daily * (self.journal.capital if self._initial else whole)
             if max(ZERO, whole - self.equity) >= limit:
                 state.daily["account"] = day
-            if limits.shares is not None and not self.books.side[ledger.LOOSE].quantity:
+            split = self.facts.settled and not self.books.side[ledger.LOOSE].quantity
+            if limits.shares is not None and split:
                 for name, share in limits.shares.items():
                     lost = base.side[name].wallet() - self.books.side[name].equity(marks)
                     if max(ZERO, lost) >= limit * share:
@@ -863,6 +882,8 @@ class Desk:
             "the clock is off": not self.facts.clock,
             "the account is not one-way and isolated": not self.facts.modes,
             "the available margin is unknown": self._available() is None,
+            "a settlement is not known": not self.facts.settled,
+            "the user's commands cannot be read": not self.facts.heard,
             "no targets": isinstance(self.signal, targets.Missing),
             UNEQUAL: bool(self.trouble),
             "an order has no answer": any(o.lost for o in state.orders.values()),
