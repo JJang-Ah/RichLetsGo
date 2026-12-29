@@ -29,6 +29,7 @@ import d121_feed as feeds
 import d121_live as live
 import d121_live_books as ledger
 import d121_live_bybit as bybit
+import d121_live_guard as guard
 import d121_live_orders as pieces
 import d121_live_targets as targets
 import d121_record as record
@@ -298,13 +299,16 @@ class Runner:
         exchange: bybit.Exchange,
         watcher: Watcher,
         signal: Callable[[int], Signal],
+        others: Callable[[], str],
     ) -> None:
+        """`others` says why another program may use this account; empty when none can."""
         kept = store.load()
         if kept is None:
             raise SystemExit("this account was not taken over yet; use begin")
         state, self.link = kept
         self.config, self.store, self.exchange, self.watcher = config, store, exchange, watcher
-        self.signal, self.limits = signal, config.limits
+        self.signal, self.limits, self.others = signal, config.limits, others
+        self.intruder, self.guarded = "", -guard.LOOK
         self.desk = live.Desk(config.limits, bybit.ENV, config.fingerprint(), state, exchange.now())
         self.contracts: dict[str, tuple[int, live.Contract]] = {}
         self.clocked = -FRESH
@@ -350,6 +354,7 @@ class Runner:
             self._doubt(await exchange.identify())
         look = await self._look() if exchange.proven else None
         self._heard = await self._wishes(look)
+        self._alone()
         self._failing(look)
         signal = self.signal(exchange.now())
         facts = await self._facts(look, signal)
@@ -357,7 +362,8 @@ class Runner:
         try:
             actions = desk.step(now, facts, signal)
         except (rules.Hold, ArithmeticError, LookupError, ValueError) as problem:
-            text = f"the desk stopped: {problem!r}"
+            shown = str(problem) if isinstance(problem, rules.Hold) else guard.where(problem)
+            text = f"the desk stopped: {shown}"
             self.tell(desk_warning(desk, "step", text, now))
             actions = self._protective(desk.out)
         self.tell([a for a in actions if isinstance(a, live.Alert)])
@@ -378,6 +384,20 @@ class Runner:
                 self.desk.finish(order.id, ZERO)
         going = {a.symbol for a in kept if isinstance(a, live.Send)}
         return [a for a in kept if not (isinstance(a, live.SetStop) and a.symbol in going)]
+
+    def _alone(self) -> None:
+        """New risk is paused when the Trader may be back. Only the user ends that pause."""
+        now = self.exchange.now()
+        if now - self.guarded >= guard.LOOK:
+            self.guarded = now
+            try:
+                self.intruder = self.others()
+            except Exception as problem:  # whatever it is, nothing is known now
+                self.intruder = f"the services cannot be read: {type(problem).__name__}"
+        if self.intruder:
+            self.desk.state.paused = True
+            text = f"{self.intruder}; new risk is paused until you unpause it"
+            self.tell(desk_warning(self.desk, "others", text, now))
 
     def _doubt(self, who: str) -> None:
         """What the exchange said about the key, when it said something and it was no proof."""
@@ -680,7 +700,7 @@ class Runner:
         try:
             self.store.save(self.desk.state, self.link, granted)
         except sqlite3.Error as problem:
-            text = f"the file cannot be written: {problem}"
+            text = f"the file cannot be written: {type(problem).__name__}"
             self.tell(desk_warning(self.desk, "file", text, self.exchange.now()))
             return False
         return True
@@ -791,7 +811,7 @@ class Runner:
         try:
             wishes = self.store.wishes(self.link.wish)
         except sqlite3.Error as problem:
-            text = f"the commands cannot be read: {problem}"
+            text = f"the commands cannot be read: {type(problem).__name__}"
             self.tell(desk_warning(self.desk, "wishes", text, self.exchange.now()))
             return False
         for number, what in wishes:
@@ -939,7 +959,7 @@ async def watch(runner: Runner) -> None:
         try:
             soon = await runner.tick()
         except Exception as problem:  # protection must not end with one bad answer
-            runner.alert(f"a look failed: {type(problem).__name__}")
+            runner.alert(f"a look failed: {guard.where(problem)}")
             soon = True
         try:
             await asyncio.wait_for(wake.wait(), QUICK if soon else CALM)
@@ -967,7 +987,7 @@ async def serve(config: Config, store: Store) -> None:
         def signal(now: int) -> Signal:
             return targets.signal(config.status, config.inputs, first, now)
 
-        runner = Runner(config, store, exchange, watcher, signal)
+        runner = Runner(config, store, exchange, watcher, signal, guard.others)
         streams = StreamRunner(
             bybit.settings(), Clock(), AiohttpSockets(session), asyncio.sleep, lambda _: None
         )
@@ -997,14 +1017,25 @@ def main(words: list[str] | None = None) -> None:
         Store(path, config.account).wish(wish, int(datetime.now(UTC).timestamp() * 1000))
         print("left for the running program")
         return
-    with alone(config.data):
+    if a.command == "activate":
+        with alone(config.data):
+            mark = activate(config, Store(path, config.account), a.confirm)
+        print("new risk is allowed for", mark[:12])
+        return
+    with guard.only(), alone(config.data), guard.quiet():
+        undisturbed()
         store = Store(path, config.account)
-        if a.command == "activate":
-            print("new risk is allowed for", activate(config, store, a.confirm)[:12])
-        elif a.command == "begin":
+        if a.command == "begin":
             print("first decision", feeds.stamp(asyncio.run(take_over(config, store)).first))
         else:
             asyncio.run(serve(config, store))
+
+
+def undisturbed() -> None:
+    """Asked at every start, so also after a restart of the PC."""
+    why = guard.others() or guard.programs()
+    if why:
+        raise SystemExit(f"the demo account is not handed over: {why}")
 
 
 async def take_over(config: Config, store: Store) -> live.State:

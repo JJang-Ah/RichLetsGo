@@ -25,7 +25,7 @@ from richletsgo.marketdata.models import to_ms
 
 ZERO = Decimal(0)
 ENV = "d"  # the demo account; the real one is not in this code
-KEY = "richletsgo/bybit-d121-demo"  # not the trader's key, and never one of a real account
+KEY = "richletsgo/bybit-demo"  # the Trader's own demo key; d121_live_guard keeps them apart
 WINDOW = 5_000  # the exchange refuses a request that is older than this
 RECENT = 7 * live.DAY - live.HOUR  # demo orders are kept for seven days
 CLOCK_LIMIT = 1_000
@@ -40,6 +40,15 @@ BROKEN = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
 
 class Unclear(Exception):
     """No usable answer. Nothing is known, and nothing may be concluded from it."""
+
+
+class Odd(ValueError):
+    """An answer that says something it should not. The text is ours, so it may be shown."""
+
+
+def why(problem: Exception) -> str:
+    """Other errors may repeat a part of the answer in their text, so only their kind is shown."""
+    return str(problem) if isinstance(problem, Odd) else type(problem).__name__
 
 
 def settings() -> BybitConfig:
@@ -70,10 +79,10 @@ def settings() -> BybitConfig:
 
 def number(value: object) -> Decimal:
     if not isinstance(value, str) or not value:
-        raise ValueError("a number is missing")
+        raise Odd("a number is missing")
     out = Decimal(value)
     if not out.is_finite():
-        raise ValueError("a number is not finite")
+        raise Odd("a number is not finite")
     return out
 
 
@@ -84,7 +93,7 @@ def maybe(value: object) -> Decimal | None:
 
 def signed(size: Decimal, side: object) -> Decimal:
     if size < 0 or side not in ("Buy", "Sell"):
-        raise ValueError("a side is missing")
+        raise Odd("a side is missing")
     return size if side == "Buy" else -size
 
 
@@ -217,7 +226,7 @@ class Exchange:
                 if not size:
                     continue
                 if row["symbol"] in positions:
-                    raise ValueError("two positions of one contract")
+                    raise Odd("two positions of one contract")
                 positions[row["symbol"]] = pieces.Position(
                     signed(size, row["side"]),
                     number(row["avgPrice"]),
@@ -229,9 +238,9 @@ class Exchange:
             (coin,) = [c for c in account["coin"] if c["coin"] == "USDT"]
             wallet = number(coin["walletBalance"])
             if maybe(coin.get("borrowAmount")) or maybe(coin.get("spotBorrow")):
-                raise ValueError("the account has borrowed")
+                raise Odd("the account has borrowed")
         except BROKEN as problem:
-            raise Unclear(f"positions or wallet: {problem}") from None
+            raise Unclear(f"positions or wallet: {why(problem)}") from None
         return Holdings(positions, unrealised, wallet, free_margin(coin), one_way)
 
     async def look(self, since: int) -> Look:
@@ -257,7 +266,7 @@ class Exchange:
         try:
             return tuple(stop_of(row) for row in rows)
         except BROKEN as problem:
-            raise Unclear(f"stops: {problem}") from None
+            raise Unclear(f"stops: {why(problem)}") from None
 
     async def fills(self, since: int, until: int) -> tuple[tuple[ledger.Fill, ...], frozenset[str]]:
         asked = {"category": "linear", "settleCoin": "USDT", "startTime": since}
@@ -267,7 +276,7 @@ class Exchange:
             fills = sorted((fill_of(r) for r in kept), key=lambda f: (f.seq, f.id))
             stops = {r["orderId"] for r in kept if r.get("stopOrderType") == "StopLoss"}
         except BROKEN as problem:
-            raise Unclear(f"executions: {problem}") from None
+            raise Unclear(f"executions: {why(problem)}") from None
         return tuple(fills), frozenset(stops)
 
     async def _log(
@@ -284,7 +293,7 @@ class Exchange:
                 elif row["type"] in ("TRANSFER_IN", "TRANSFER_OUT"):
                     moved[row["id"]] = number(row["change"])
         except BROKEN as problem:
-            raise Unclear(f"the account's log: {problem}") from None
+            raise Unclear(f"the account's log: {why(problem)}") from None
         return tuple(sorted(settlements, key=lambda f: (f.at, f.id))), moved
 
     # single orders
@@ -312,14 +321,14 @@ class Exchange:
             return False, None
         try:
             if signed(number(row["qty"]), row["side"]) != order.quantity:
-                raise ValueError("another quantity")
+                raise Odd("another quantity")
             if row["orderStatus"] in OPEN:
                 return True, None
             if row["orderStatus"] not in DONE:
-                raise ValueError("an unknown status")
+                raise Odd("an unknown status")
             return True, signed(number(row["cumExecQty"]), row["side"])
         except BROKEN as problem:
-            raise Unclear(f"{order.id}: {problem}") from None
+            raise Unclear(f"{order.id}: {why(problem)}") from None
 
     async def stop(self, symbol: str, order_id: str) -> pieces.Stop | None:
         """A stop order that is over by now, as it was."""
@@ -327,7 +336,7 @@ class Exchange:
         try:
             return None if row is None else stop_of(row)
         except BROKEN as problem:
-            raise Unclear(f"{order_id}: {problem}") from None
+            raise Unclear(f"{order_id}: {why(problem)}") from None
 
     async def count_orders(self) -> int:
         """Open orders of any kind, before an account is taken over (L3)."""
@@ -343,11 +352,11 @@ class Exchange:
             real = [r for r in rows if not blank(r)] or rows[:1]
             (row,) = real
             if row["symbol"] != symbol or row["positionIdx"] != 0:
-                raise ValueError("not a one-way position of this contract")
+                raise Odd("not a one-way position of this contract")
             size = number(row["size"])
             return signed(size, row["side"]) if size else ZERO, number(row["leverage"])
         except BROKEN as problem:
-            raise Unclear(f"{symbol}: {problem}") from None
+            raise Unclear(f"{symbol}: {why(problem)}") from None
 
     async def contract(self, symbol: str, value: Decimal) -> live.Contract:
         """Today's limits, for a position of up to `value`. Only the registered listing trades."""
@@ -358,7 +367,7 @@ class Exchange:
         try:
             (row,) = products
             if row["symbol"] != symbol or any(r["symbol"] != symbol for r in risks):
-                raise ValueError("another contract")
+                raise Odd("another contract")
             lot, ends = row["lotSizeFilter"], int(row["deliveryTime"] or 0)
             tiers = sorted(
                 (number(r["riskLimitValue"]), number(r["maintenanceMargin"])) for r in risks
@@ -381,7 +390,7 @@ class Exchange:
                 ends or None,
             )
         except BROKEN as problem:
-            raise Unclear(f"{symbol}: {problem}") from None
+            raise Unclear(f"{symbol}: {why(problem)}") from None
 
     async def quote(self, symbol: str) -> live.Quote | None:
         asked = {"category": "linear", "symbol": symbol}
@@ -419,10 +428,10 @@ class Exchange:
             )
             (bar,) = reply["result"]["list"]
             if int(bar[0]) != at:
-                raise ValueError("no mark price of that minute")
+                raise Odd("no mark price of that minute")
             return number(rates[0]), number(bar[1])
         except BROKEN as problem:
-            raise Unclear(f"{symbol} settlement: {problem}") from None
+            raise Unclear(f"{symbol} settlement: {why(problem)}") from None
 
     async def schedule(self, symbol: str) -> Schedule | None:
         """The settlements as they are planned now. None: an answer that names no plan."""
@@ -432,10 +441,10 @@ class Exchange:
         try:
             (row,) = reply["result"]["list"]
             if row["symbol"] != symbol:
-                raise ValueError("another contract")
+                raise Odd("another contract")
             return schedule_of(row, int(reply["time"]))
         except BROKEN as problem:
-            raise Unclear(f"{symbol} schedule: {problem}") from None
+            raise Unclear(f"{symbol} schedule: {why(problem)}") from None
 
     # what changes something: sent once, whatever comes back
 
@@ -541,10 +550,10 @@ def fill_of(row: Mapping[str, Any]) -> ledger.Fill:
     A stop loss goes by the exchange's own number: that is how the stop itself is known.
     """
     if row.get("feeCurrency") not in (None, "", "USDT"):
-        raise ValueError("a fee in another currency")
+        raise Odd("a fee in another currency")
     trade, stop = row["execType"] == "Trade", row.get("stopOrderType") == "StopLoss"
     if type(row["seq"]) is not int:
-        raise ValueError("an execution without its place")
+        raise Odd("an execution without its place")
     return ledger.Fill(
         row["execId"],
         row["seq"],
@@ -565,7 +574,7 @@ def schedule_of(row: Mapping[str, Any], seen: int) -> Schedule | None:
         return None
     plan = seen, int(coming), int(every) * live.HOUR
     if min(plan) <= 0:
-        raise ValueError("no possible time of a settlement")
+        raise Odd("no possible time of a settlement")
     return plan
 
 

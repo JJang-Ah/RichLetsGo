@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -20,6 +21,7 @@ try:
     import d121_feed as feeds
     import d121_live as live
     import d121_live_bybit as bybit
+    import d121_live_guard as guard
     import d121_live_run as run
     import d121_live_targets as targets
     import d121_rules as rules
@@ -49,6 +51,7 @@ def offline(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.setattr(run, "windows_backend", lambda: pytest.fail("no credential is read"))
+    monkeypatch.setattr(guard, "LOCK", f"RichLetsGo-test-{uuid4()}")  # never the real one
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -87,6 +90,7 @@ class Fake:
         self.status, self.ends, self.rates = "Trading", 0, {}
         self.rights, self.next = {}, {}
         self.attach, self.watcher = True, None
+        self.key, self.secret, self.signed = "key", "secret", []
 
     # transport
 
@@ -101,8 +105,9 @@ class Fake:
         assert public == parts.path.startswith("/v5/market/")
         if not public:
             stamp = headers["X-BAPI-TIMESTAMP"]
-            signed = stamp + "key" + headers["X-BAPI-RECV-WINDOW"] + (body or parts.query)
-            assert headers["X-BAPI-SIGN"] == signature("secret", signed)
+            signed = stamp + self.key + headers["X-BAPI-RECV-WINDOW"] + (body or parts.query)
+            assert headers["X-BAPI-SIGN"] == signature(self.secret, signed)
+            self.signed.append(headers["X-BAPI-SIGN"])
         fault = self.faults.get(parts.path)
         if isinstance(fault, list):
             fault = fault.pop(0) if fault else None
@@ -208,7 +213,8 @@ class Fake:
 
     def user_query_api(self, _):
         rights = {"ContractTrade": ["Order", "Position"], "Wallet": self.wallet_rights}
-        return {"userID": self.uid, "readOnly": self.read_only, "permissions": rights | self.rights}
+        who = {"userID": self.uid, "readOnly": self.read_only, "apiKey": self.key}
+        return who | {"permissions": rights | self.rights}
 
     def account_info(self, _):
         return {"marginMode": self.mode}
@@ -378,13 +384,14 @@ class Rig:
         self.exchange = self.reach()
         wait(run.begin(self.config, self.store, self.exchange))
         run.activate(self.config, self.store, self.config.fingerprint()[:12])
-        self.wanted = targets.Missing("nothing yet")
+        self.wanted, self.others = targets.Missing("nothing yet"), lambda: ""
         self.to(MONDAY, 30 * 60_000)
         self.start()
         self.to(MONDAY + 1, 30_000)
 
     def reach(self):
-        secret = ApiCredential(Secret("key"), Secret("secret"), self.clock.now())
+        key, secret = Secret(self.fake.key), Secret(self.fake.secret)
+        secret = ApiCredential(key, secret, self.clock.now())
 
         async def sleep(_):
             raise AssertionError("nothing is repeated by the transport")
@@ -404,7 +411,7 @@ class Rig:
         watcher.up = True
         self.fake.watcher = watcher
         self.runner = run.Runner(
-            self.config, self.store, self.exchange, watcher, lambda _: self.wanted
+            self.config, self.store, self.exchange, watcher, lambda _: self.wanted, self.others
         )
 
     def to(self, hour, more=0):
@@ -488,7 +495,7 @@ def test_there_is_no_way_to_another_address():
     for change in (dict(rest_url="https://api.bybit.com"), dict(rest_url="https://x.test")):
         with pytest.raises(ValueError):
             RestClient(dataclasses.replace(good, **change), None, None, None, None)
-    assert bybit.ENV == "d" and bybit.KEY == "richletsgo/bybit-d121-demo"
+    assert bybit.ENV == "d" and bybit.KEY == "richletsgo/bybit-demo"
 
 
 def test_the_books_follow_fees_funding_and_deposits(rig):
@@ -1410,7 +1417,8 @@ def test_a_failed_look_does_not_end_the_program(rig, monkeypatch):
     monkeypatch.setattr(rig.runner, "tick", tick)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(run.watch(rig.runner))
-    assert rig.alerts() == ["a look failed: RuntimeError"] * 2
+    (text,) = set(rig.alerts())
+    assert len(rig.alerts()) == 2 and text.startswith("a look failed: RuntimeError at ")
 
 
 def test_the_stream_only_wakes_the_desk(rig):
