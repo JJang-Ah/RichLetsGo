@@ -64,6 +64,11 @@ def service(name: str) -> Service:
         winreg.HKEY_LOCAL_MACHINE, rf"SYSTEM\CurrentControlSet\Services\{name}"
     ) as key:
         start = STARTS.get(winreg.QueryValueEx(key, "Start")[0], "unknown")
+        try:
+            late = winreg.QueryValueEx(key, "DelayedAutostart")[0]
+        except FileNotFoundError:
+            late = 0
+        start += " (delayed)" if late and start == STARTS[2] else ""
     return Service(state(name), start)
 
 

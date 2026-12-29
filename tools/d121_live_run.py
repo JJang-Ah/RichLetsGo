@@ -17,7 +17,7 @@ import hashlib
 import json
 import sqlite3
 import sys
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
@@ -39,8 +39,8 @@ import d121_rules as rules
 
 from richletsgo.exchange.bybit import rest
 from richletsgo.exchange.bybit.gateway import BybitGateway
-from richletsgo.exchange.bybit.rest import AiohttpTransport, RestClient
-from richletsgo.exchange.bybit.streams import AiohttpSockets, StreamRunner
+from richletsgo.exchange.bybit.rest import AiohttpTransport, RestClient, Transport
+from richletsgo.exchange.bybit.streams import AiohttpSockets, SocketFactory, StreamRunner
 from richletsgo.keystore import KeyStore, windows_backend
 from richletsgo.notify.bot import Bot, BotClient, BotError
 
@@ -53,6 +53,8 @@ SETTLED = 600_000  # after this, an hour without a published rate had no settlem
 QUICK, CALM = 1.0, 5.0  # seconds between looks
 FRESH, STALE = 60_000, 600_000  # age of contract limits inside and outside the window
 TOKEN = "richletsgo/telegram-bot"
+DOWN = "the private stream is down"
+AGAIN = "works again: "
 WISHES = ("pause", "unpause", "absent", "finish", "test-alerts")
 CODE = (*record.FROZEN, "tools/d121_live*.py")
 
@@ -234,6 +236,11 @@ class Store:
     def answer(self, order: str, told: str) -> None:
         with self.db:
             self.db.execute("update sent set answer = ? where id = ?", (told, order))
+
+    def told_about(self, order: str) -> str:
+        """The answer that was kept for an order; empty when there is none."""
+        row = self.db.execute("select answer from sent where id = ?", (order,)).fetchone()
+        return str(row[0] or "") if row else ""
 
     def alert(self, at: int, alert: live.Alert, test: bool = False) -> None:
         with self.db:
@@ -429,7 +436,7 @@ class Runner:
         now = self.exchange.now()
         modes = look is None or (look.isolated and look.holdings.one_way)
         for name, works in (
-            ("the private stream is down", self.watcher.up),
+            (DOWN, self.watcher.up),
             ("the clock differs from the exchange's or cannot be compared", self.exchange.in_time),
             ("the account is not one-way with isolated margin", modes),
             ("the account cannot be proven", self.exchange.proven),
@@ -437,7 +444,7 @@ class Runner:
             if works:
                 self.failing.pop(name, None)
                 if self.link.down.pop(name, None) is not None:  # also after a restart
-                    self.alert(f"works again: {name}", False)
+                    self.alert(AGAIN + name, False)
             elif now - self.failing.setdefault(name, now) >= live.REPEAT:
                 self.tell(desk_warning(self.desk, name, name, now))
                 self.link.down.setdefault(name, now)
@@ -872,12 +879,11 @@ class Runner:
 
     def _examples(self) -> None:
         """The texts of real events, through the same table and the same way, but marked."""
-        down = "the private stream is down"
         name = pieces.order_id(bybit.ENV, "D", 0, 0, "TESTUSDT")
         for text, urgent in (
             (f"{name} was refused by the exchange", True),
-            (down, True),
-            (f"works again: {down}", False),
+            (DOWN, True),
+            (AGAIN + DOWN, False),
         ):
             try:
                 self.store.alert(self.exchange.now(), live.Alert(f"[시험] {text}", urgent), True)
@@ -1089,18 +1095,17 @@ async def watch(runner: Runner) -> None:
             pass
 
 
-def connect(config: Config, session: aiohttp.ClientSession) -> bybit.Exchange:
+def connect(account: str, transport: Transport) -> bybit.Exchange:
     """The only place that reads the key, and only the demo entry of this desk."""
     store = KeyStore(windows_backend())
     credential = store.api(bybit.KEY, datetime.now(UTC))
-    transport = AiohttpTransport(session)
     client = RestClient(bybit.settings(), credential, Clock(), transport, asyncio.sleep)
-    return bybit.Exchange(client, config.account, bybit.registered(record.CONTRACTS))
+    return bybit.Exchange(client, account, bybit.registered(record.CONTRACTS))
 
 
 async def serve(config: Config, store: Store) -> None:
     async with aiohttp.ClientSession() as session:
-        exchange = connect(config, session)
+        exchange = connect(config.account, AiohttpTransport(session))
         await exchange.check_clock()
         watcher = Watcher(exchange.rest)
         kept = store.load()
@@ -1110,25 +1115,31 @@ async def serve(config: Config, store: Store) -> None:
             return targets.signal(config.status, config.inputs, first, now)
 
         runner = Runner(config, store, exchange, watcher, signal, guard.others)
-        streams = StreamRunner(
-            bybit.settings(), Clock(), AiohttpSockets(session), asyncio.sleep, lambda _: None
-        )
-        async with asyncio.TaskGroup() as group:
-            gateway = cast(BybitGateway, watcher)
-            beside = [group.create_task(streams.private(gateway, watcher.synchronize))]
-            if config.telegram_chat is not None:
-                bot = BotClient(session, KeyStore(windows_backend()).get(TOKEN), 10)
-                chat = config.telegram_chat
-                beside.append(
-                    group.create_task(pass_on(store, bot, chat, exchange.now, asyncio.sleep))
-                )
-            await watch(runner)
-            for _ in range(60):  # the last alerts still go out
-                if config.telegram_chat is None or store.untold() is None:
-                    break
-                await asyncio.sleep(1)
-            for task in beside:
-                task.cancel()
+        await drive(runner, session, AiohttpSockets(session))
+
+
+def listen(watcher: Watcher, sockets: SocketFactory) -> Coroutine[Any, Any, None]:
+    """The private stream. What it says about itself is never written anywhere."""
+    streams = StreamRunner(bybit.settings(), Clock(), sockets, asyncio.sleep, lambda _: None)
+    return streams.private(cast(BybitGateway, watcher), watcher.synchronize)
+
+
+async def drive(runner: Runner, session: aiohttp.ClientSession, sockets: SocketFactory) -> None:
+    """The stream, the alerts and the desk beside each other, until the account is given back."""
+    store, chat = runner.store, runner.config.telegram_chat
+    async with asyncio.TaskGroup() as group:
+        beside = [group.create_task(listen(runner.watcher, sockets))]
+        if chat is not None:
+            bot = BotClient(session, KeyStore(windows_backend()).get(TOKEN), 10)
+            words = pass_on(store, bot, chat, runner.exchange.now, asyncio.sleep)
+            beside.append(group.create_task(words))
+        await watch(runner)
+        for _ in range(60):  # the last alerts still go out
+            if chat is None or store.untold() is None:
+                break
+            await asyncio.sleep(1)
+        for task in beside:
+            task.cancel()
 
 
 def main(words: list[str] | None = None) -> None:
@@ -1188,7 +1199,8 @@ def undisturbed() -> None:
 
 async def take_over(config: Config, store: Store) -> live.State:
     async with aiohttp.ClientSession() as session:
-        return await begin(config, store, connect(config, session))
+        exchange = connect(config.account, AiohttpTransport(session))
+        return await begin(config, store, exchange)
 
 
 if __name__ == "__main__":

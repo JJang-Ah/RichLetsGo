@@ -125,7 +125,7 @@ def test_a_listener_is_seen_without_a_connection():
 def test_the_real_questions_to_windows_have_answers():
     """Read only. `Schedule` exists on every Windows; nothing of ours is asked for."""
     found = guard.service("Schedule")
-    assert found.state in range(1, 8) and found.start in guard.STARTS.values()
+    assert found.state in range(1, 8) and found.start.split()[0] in guard.STARTS.values()
     with pytest.raises(OSError):
         guard.service("RichLetsGo-no-such-service")
     with pytest.raises(OSError):

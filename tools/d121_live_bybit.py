@@ -368,27 +368,11 @@ class Exchange:
             (row,) = products
             if row["symbol"] != symbol or any(r["symbol"] != symbol for r in risks):
                 raise Odd("another contract")
-            lot, ends = row["lotSizeFilter"], int(row["deliveryTime"] or 0)
             tiers = sorted(
                 (number(r["riskLimitValue"]), number(r["maintenanceMargin"])) for r in risks
             )
-            known = self.listed.get(symbol)
-            return live.Contract(
-                small.Spec(
-                    number(lot["qtyStep"]),
-                    number(lot["minOrderQty"]),
-                    maybe(lot.get("minNotionalValue")) or small.DEFAULT_NOTIONAL,
-                    number(lot["maxMktOrderQty"]),
-                ),
-                number(row["priceFilter"]["tickSize"]),
-                next((mmr for top, mmr in tiers if top >= value), None),
-                (leverage, leverage),
-                row["status"] == "Trading"
-                and known is not None
-                and not known.end_ms
-                and feeds.matches(known, row),
-                ends or None,
-            )
+            mmr = next((mmr for top, mmr in tiers if top >= value), None)
+            return contract_of(row, self.listed.get(symbol), mmr, leverage)
         except BROKEN as problem:
             raise Unclear(f"{symbol}: {why(problem)}") from None
 
@@ -546,6 +530,28 @@ def stop_of(row: Mapping[str, Any]) -> pieces.Stop:
         row.get("triggerBy") or None,
         {1: True, 2: False}.get(row.get("triggerDirection", 0)),
         row["orderStatus"] == "Untriggered",
+    )
+
+
+def contract_of(
+    row: Mapping[str, Any], known: feeds.Contract | None, mmr: Decimal | None, leverage: Decimal
+) -> live.Contract:
+    lot, ends = row["lotSizeFilter"], int(row["deliveryTime"] or 0)
+    return live.Contract(
+        small.Spec(
+            number(lot["qtyStep"]),
+            number(lot["minOrderQty"]),
+            maybe(lot.get("minNotionalValue")) or small.DEFAULT_NOTIONAL,
+            number(lot["maxMktOrderQty"]),
+        ),
+        number(row["priceFilter"]["tickSize"]),
+        mmr,
+        (leverage, leverage),
+        row["status"] == "Trading"
+        and known is not None
+        and not known.end_ms
+        and feeds.matches(known, row),
+        ends or None,
     )
 
 
