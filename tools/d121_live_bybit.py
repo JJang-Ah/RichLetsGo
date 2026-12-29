@@ -32,7 +32,7 @@ CLOCK_LIMIT = 1_000
 LOOKS = 3  # tries for one look at an account that does not change meanwhile
 DONE = ("Filled", "Cancelled", "PartiallyFilledCanceled", "Rejected", "Deactivated")
 OPEN = ("New", "PartiallyFilled", "Untriggered", "Triggered")
-SENT, REFUSED, UNKNOWN = "sent", "refused", "unknown"
+SENT, SAME, REFUSED, UNKNOWN = "sent", "unchanged", "refused", "unknown"
 PROVEN, FOREIGN, VAGUE, SILENT = "proven", "foreign", "vague", "silent"
 BUSY = (10000, 10002, 10006, 10016, 10429)  # refused before the key itself was looked at
 BROKEN = (ArithmeticError, AttributeError, LookupError, TypeError, ValueError)
@@ -453,7 +453,7 @@ class Exchange:
         if not isinstance(reply, ExchangeError):
             return SENT, reply["result"]
         if reply.message.endswith("retCode=34040"):
-            return SENT, {}  # the stop already stands there
+            return SAME, {}  # the stop already stands there
         return REFUSED if reply.code is ErrorCode.REJECTED else UNKNOWN, {}
 
     async def send(self, order: live.Send) -> str:
@@ -474,12 +474,17 @@ class Exchange:
         else:
             body |= {"stopLoss": f"{order.stop:f}", **FULL}
         told, result = await self._tell("/v5/order/create", body)
+        if told == SAME:
+            return UNKNOWN  # no answer to an order
         if told == SENT and (result.get("orderLinkId") != order.id or not result.get("orderId")):
             return UNKNOWN
         return told
 
     async def set_stop(self, change: live.SetStop) -> str:
-        """Move or place the one stop of the whole position. Nothing is cancelled for it."""
+        """Move or place the one stop of the whole position. Nothing is cancelled for it.
+
+        SAME when the exchange says that it already stands there.
+        """
         body = {"category": "linear", "symbol": change.symbol, "positionIdx": 0}
         told, _ = await self._tell(
             "/v5/position/trading-stop", {**body, "stopLoss": f"{change.price:f}", **FULL}

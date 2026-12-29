@@ -4,6 +4,8 @@
     activate  allow new risk for exactly these values and this code
     run       look, decide, save, send; protection goes on even while new risk is locked
     pause, unpause, absent ORDER   leave a wish for the running program
+    finish    after a pause: sell everything, prove that the account is empty and end for good
+    test-alerts   send three marked examples the way real alerts go
 
 The configuration file has to name every value (K1-K12): there are no defaults. Only `begin` and
 `run` open a connection, and only to the demo account.
@@ -51,6 +53,7 @@ SETTLED = 600_000  # after this, an hour without a published rate had no settlem
 QUICK, CALM = 1.0, 5.0  # seconds between looks
 FRESH, STALE = 60_000, 600_000  # age of contract limits inside and outside the window
 TOKEN = "richletsgo/telegram-bot"
+WISHES = ("pause", "unpause", "absent", "finish", "test-alerts")
 CODE = (*record.FROZEN, "tools/d121_live*.py")
 
 Signal = targets.Targets | targets.Missing
@@ -167,31 +170,40 @@ class Link:
     asked: dict[str, list[tuple[str, int]]] = field(default_factory=dict)  # stop price, last fill
     sent: dict[str, int] = field(default_factory=dict)  # orders not yet explained by their fills
     wish: int = 0  # the last one that was carried out
+    down: dict[str, int] = field(default_factory=dict)  # failures that the user was told about
+    finish: int = 0  # when the user's wish to give the account back was accepted
+    emptied: int = 0  # when the account was then proven empty; this file is over
 
 
 SCHEMA = """
-create table if not exists identity(id int primary key, env text, account text);
+create table if not exists identity(id int primary key, env text, account text,
+  purpose text);
 create table if not exists kept(name text primary key, body text);
 create table if not exists sent(id text primary key, at int, symbol text, quantity text,
   kind text, reduce_only int, stop text, last text, mark text, quoted int, answer text);
-create table if not exists alerts(id integer primary key, at int, urgent int, text text, told int);
+create table if not exists alerts(id integer primary key, at int, urgent int, text text, told int,
+  test int default 0);
 create table if not exists wishes(id integer primary key, at int, what text, answer text);
 """
 
 
 class Store:
-    """The desk's file. It belongs to one account of one environment for good (L22)."""
+    """The desk's file. It belongs to one account of one environment for good (L22).
 
-    def __init__(self, path: Path, account: str) -> None:
+    It also has one purpose: the ordinary desk never goes on with a check, nor the other way.
+    """
+
+    def __init__(self, path: Path, account: str, purpose: str = "run") -> None:
+        self.purpose, mine = purpose, (bybit.ENV, account, purpose)
         self.db = sqlite3.connect(path, timeout=5)
         self.db.execute("pragma synchronous=full")
         self.db.executescript(SCHEMA)
-        row = self.db.execute("select env, account from identity").fetchone()
+        row = self.db.execute("select env, account, purpose from identity").fetchone()
         if row is None:
             with self.db:
-                self.db.execute("insert into identity values(0, ?, ?)", (bybit.ENV, account))
-        elif row != (bybit.ENV, account):
-            raise SystemExit("this file belongs to another account")
+                self.db.execute("insert into identity values(0, ?, ?, ?)", mine)
+        elif row != mine:
+            raise SystemExit("this file belongs to another account or was made for something else")
         self._last: dict[str, str] = {}
 
     def load(self) -> tuple[live.State, Link] | None:
@@ -223,10 +235,10 @@ class Store:
         with self.db:
             self.db.execute("update sent set answer = ? where id = ?", (told, order))
 
-    def alert(self, at: int, alert: live.Alert) -> None:
+    def alert(self, at: int, alert: live.Alert, test: bool = False) -> None:
         with self.db:
-            row = (at, alert.urgent, alert.text)
-            self.db.execute("insert into alerts(at, urgent, text) values(?, ?, ?)", row)
+            row = (at, alert.urgent, alert.text, test)
+            self.db.execute("insert into alerts(at, urgent, text, test) values(?, ?, ?, ?)", row)
 
     def untold(self) -> tuple[int, int, str] | None:
         found = self.db.execute(
@@ -306,6 +318,8 @@ class Runner:
         if kept is None:
             raise SystemExit("this account was not taken over yet; use begin")
         state, self.link = kept
+        if self.link.emptied:
+            raise SystemExit("this account was given back; begin again in a new folder")
         self.config, self.store, self.exchange, self.watcher = config, store, exchange, watcher
         self.signal, self.limits, self.others = signal, config.limits, others
         self.intruder, self.guarded = "", -guard.LOOK
@@ -314,6 +328,7 @@ class Runner:
         self.clocked = -FRESH
         self._heard = True  # the user's commands
         self.failing: dict[str, int] = {}  # since when something has not worked
+        self.empty = 0  # since when nothing is left, while the account is given back
         for order in self.desk.pending():
             if order.final is None and self._left(order):
                 self.desk.lose(order.id)  # it may have left just before the program ended
@@ -372,6 +387,7 @@ class Runner:
                 await self._send(action, facts.quotes.get(action.symbol))
             elif isinstance(action, live.SetStop):
                 await self._set_stop(action)
+        await self._give_back(look)
         self._save()
         waiting = desk.pending() or desk.state.watch or desk.state.cleaning
         return bool(waiting or any(not isinstance(a, live.Alert) for a in actions))
@@ -420,8 +436,11 @@ class Runner:
         ):
             if works:
                 self.failing.pop(name, None)
+                if self.link.down.pop(name, None) is not None:  # also after a restart
+                    self.alert(f"works again: {name}", False)
             elif now - self.failing.setdefault(name, now) >= live.REPEAT:
                 self.tell(desk_warning(self.desk, name, name, now))
+                self.link.down.setdefault(name, now)
 
     def _strategic(self, order: str) -> bool:
         return self.desk.journal.owners[order] in ledger.STRATEGIES
@@ -781,11 +800,12 @@ class Runner:
         except sqlite3.Error:
             pass  # the desk's own state has it
 
-    async def _set_stop(self, change: live.SetStop) -> None:
+    async def _set_stop(self, change: live.SetStop) -> str:
+        """The only way a stop is changed. Returns the answer; empty when nothing was sent."""
         exchange, link = self.exchange, self.link
         self._doubt(await exchange.identify())
         if not exchange.proven:
-            return
+            return ""
         link.unsure[change.symbol] = exchange.now()
         fills = [f.seq for f in self.desk.journal.fills.values() if f.symbol == change.symbol]
         asked, basis = link.asked.setdefault(change.symbol, []), (str(change.price), max(fills))
@@ -797,9 +817,10 @@ class Runner:
             del link.unsure[change.symbol]
         if told == bybit.REFUSED:
             asked.remove(basis)  # it never stood there
-        if told != bybit.SENT:
+        if told not in (bybit.SENT, bybit.SAME):
             self.alert(f"the stop of {change.symbol} at {change.price:f} is {told}")
         self._save()
+        return told
 
     # what the user asked for meanwhile
 
@@ -818,8 +839,15 @@ class Runner:
             state, last = self.desk.state, self.link.wish
             word, _, name = what.partition(" ")
             paused, order, answer = state.paused, state.orders.get(name), "done"
-            if word in ("pause", "unpause"):
+            clearing = state.clearing, state.clean_reason, self.link.finish
+            if word == "unpause" and self.link.finish:
+                answer = "refused: the account is being given back"
+            elif word in ("pause", "unpause"):
                 state.paused = word == "pause"
+            elif word == "finish":
+                answer = self._finish(name, look)
+            elif word == "test-alerts":
+                pass  # only after it was saved
             elif word == "absent":
                 answer = await self._absent(name, look)
             else:
@@ -831,13 +859,96 @@ class Runner:
             self.link.wish = number
             if not self._save(answer):
                 self.link.wish, state.paused = last, paused or state.paused
+                state.clearing, state.clean_reason, self.link.finish = clearing
                 if gone and order is not None:
                     order.final, order.lost = None, True
                     self.link.absent.pop(name, None)
                     self.link.sent |= {} if sent is None else {name: sent}
                 return False
             self.alert(f"{what}: {answer}", False)
+            if word == "test-alerts":
+                self._examples()
         return True
+
+    def _examples(self) -> None:
+        """The texts of real events, through the same table and the same way, but marked."""
+        down = "the private stream is down"
+        name = pieces.order_id(bybit.ENV, "D", 0, 0, "TESTUSDT")
+        for text, urgent in (
+            (f"{name} was refused by the exchange", True),
+            (down, True),
+            (f"works again: {down}", False),
+        ):
+            try:
+                self.store.alert(self.exchange.now(), live.Alert(f"[시험] {text}", urgent), True)
+            except sqlite3.Error:
+                print("the alert could not be saved", file=sys.stderr)
+
+    # giving the account back
+
+    def _finish(self, given: str, look: bybit.Look | None) -> str:
+        """Accept the wish to sell everything. That is not the end of it; `_give_back` is."""
+        if given != approval(self.config, self.store.purpose, self.desk.state, self.link):
+            return "refused: this confirmation was made for something else"
+        if self.link.finish:
+            return "was already accepted and goes on"
+        why = self._unready(look)
+        if why:
+            return f"refused: {why}"
+        self.desk.clear("finish")
+        self.link.finish = self.exchange.now()
+        return "accepted"
+
+    def _unready(self, look: bybit.Look | None) -> str:
+        """What has to be explained before the account can be emptied, or called empty."""
+        desk, state = self.desk, self.desk.state
+        trouble: list[str] | None = getattr(desk, "trouble", None)
+        if not state.paused:
+            return "new risk is not paused"
+        if look is None or trouble is None:
+            return "the account was not compared yet; ask again"
+        now, positions = look.holdings, look.holdings.positions
+        moved = sum(map(Decimal, self.link.moved.values()), ZERO)
+        held = {s: p.quantity for s, p in positions.items()}
+        reasons = {
+            "an order is not over": desk.pending(),
+            "a stop change had no answer": self.link.unsure,
+            "a settlement is not known": not self._settled(),
+            "an account event is open": any(e.closed is None for e in desk.journal.events.values()),
+            "the books do not match": trouble or state.strange or held != desk.books.net,
+        }
+        why = next((name for name, true in reasons.items() if true), "")
+        # `trouble` was found by the look before; this one may be the first with another wallet.
+        return why or next(iter(desk.money(positions, now.wallet, moved, now.unrealised)), "")
+
+    async def _give_back(self, look: bybit.Look | None) -> None:
+        """Done only when two looks, further apart than the lists may trail, show nothing at all."""
+        link, state = self.link, self.desk.state
+        if not link.finish or link.emptied:
+            return
+        busy = state.clearing or state.cleaning or self.desk.books.symbols()
+        if busy or look is None or self._unready(look) or not await self.nothing(look):
+            self.empty = 0
+            return
+        self.empty = self.empty or look.at
+        if look.at - self.empty > 2 * LAG:
+            self.end("the account is empty: no positions, orders or stops; it can be given back")
+
+    async def nothing(self, look: bybit.Look) -> bool:
+        """The exchange shows neither a position nor an order of any kind."""
+        try:
+            orders = await self.exchange.count_orders()
+        except bybit.Unclear:
+            return False
+        return not (look.holdings.positions or look.stops or orders)
+
+    def end(self, text: str) -> None:
+        """Nothing is ever sent from this file again."""
+        self.link.emptied = self.exchange.now()
+        if self._save():
+            self.alert(text, False)
+        else:
+            self.link.emptied = 0
 
     async def _absent(self, name: str, look: bybit.Look | None) -> str:
         """D54: only the user, who has looked it up, can say that an order never existed.
@@ -865,6 +976,12 @@ class Runner:
             return "an execution is still unexplained"
         self.desk.finish(name, ZERO)
         return "done"
+
+
+def approval(config: Config, purpose: str, state: live.State, link: Link) -> str:
+    """What the user repeats to give back this account of this campaign, and no other."""
+    about = [bybit.ENV, config.account, purpose, state.campaign, state.start, state.first]
+    return hashlib.sha256(json.dumps([*about, link.begun]).encode()).hexdigest()[:12]
 
 
 def kept_id(actions: list[live.Action], order: live.Order) -> bool:
@@ -952,7 +1069,10 @@ async def pass_on(
 
 
 async def watch(runner: Runner) -> None:
-    """Look again at once when the stream says so, soon while something is open, else calmly."""
+    """Look again at once when the stream says so, soon while something is open, else calmly.
+
+    It ends only when the account was given back.
+    """
     wake = runner.watcher.wake
     while True:
         wake.clear()
@@ -961,6 +1081,8 @@ async def watch(runner: Runner) -> None:
         except Exception as problem:  # protection must not end with one bad answer
             runner.alert(f"a look failed: {guard.where(problem)}")
             soon = True
+        if runner.link.emptied:
+            return
         try:
             await asyncio.wait_for(wake.wait(), QUICK if soon else CALM)
         except TimeoutError:
@@ -992,30 +1114,35 @@ async def serve(config: Config, store: Store) -> None:
             bybit.settings(), Clock(), AiohttpSockets(session), asyncio.sleep, lambda _: None
         )
         async with asyncio.TaskGroup() as group:
-            group.create_task(streams.private(cast(BybitGateway, watcher), watcher.synchronize))
+            gateway = cast(BybitGateway, watcher)
+            beside = [group.create_task(streams.private(gateway, watcher.synchronize))]
             if config.telegram_chat is not None:
                 bot = BotClient(session, KeyStore(windows_backend()).get(TOKEN), 10)
                 chat = config.telegram_chat
-                group.create_task(pass_on(store, bot, chat, exchange.now, asyncio.sleep))
-            group.create_task(watch(runner))
+                beside.append(
+                    group.create_task(pass_on(store, bot, chat, exchange.now, asyncio.sleep))
+                )
+            await watch(runner)
+            for _ in range(60):  # the last alerts still go out
+                if config.telegram_chat is None or store.untold() is None:
+                    break
+                await asyncio.sleep(1)
+            for task in beside:
+                task.cancel()
 
 
 def main(words: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    p.add_argument("command", choices=["begin", "activate", "run", "pause", "unpause", "absent"])
+    p.add_argument("command", choices=["begin", "activate", "run", *WISHES])
     p.add_argument("order", nargs="?", default="", help="for absent: the order's number")
     p.add_argument("--config", type=Path, required=True)
-    p.add_argument("--confirm", default="", help="for activate and absent")
+    p.add_argument("--confirm", default="", help="for activate, absent and finish")
     a = p.parse_args(words)
     config = read_config(a.config)
     config.data.mkdir(parents=True, exist_ok=True)
     path = config.data / "d121-live-demo.sqlite"
-    if a.command in ("pause", "unpause", "absent"):
-        if a.command == "absent" and (not a.order or a.confirm != a.order):
-            raise SystemExit("look the order up at the exchange, then repeat it: --confirm ORDER")
-        wish = f"{a.command} {a.order}".strip()
-        Store(path, config.account).wish(wish, int(datetime.now(UTC).timestamp() * 1000))
-        print("left for the running program")
+    if a.command in WISHES:
+        leave(config, Store(path, config.account), a.command, a.order, a.confirm)
         return
     if a.command == "activate":
         with alone(config.data):
@@ -1029,6 +1156,27 @@ def main(words: list[str] | None = None) -> None:
             print("first decision", feeds.stamp(asyncio.run(take_over(config, store)).first))
         else:
             asyncio.run(serve(config, store))
+
+
+def leave(config: Config, store: Store, command: str, order: str, confirm: str) -> None:
+    """Leave a wish. Whether it can be granted is decided by the running program."""
+    if command == "absent" and (not order or confirm != order):
+        raise SystemExit("look the order up at the exchange, then repeat it: --confirm ORDER")
+    if command == "finish":
+        kept = store.load()
+        if kept is None:
+            raise SystemExit("this account was not taken over yet")
+        state, link = kept
+        order = approval(config, store.purpose, state, link)
+        if confirm != order:
+            sides = state.journal.books().side.items()
+            held = {n: {s: str(q) for s, q in b.quantity.items()} for n, b in sides}
+            raise SystemExit(
+                f"campaign {state.campaign}, held by the strategies: {json.dumps(held)}\n"
+                f"to sell all of it and give the account back: --confirm {order}"
+            )
+    store.wish(f"{command} {order}".strip(), int(datetime.now(UTC).timestamp() * 1000))
+    print("left for the running program")
 
 
 def undisturbed() -> None:

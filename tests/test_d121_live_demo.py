@@ -738,7 +738,7 @@ def test_nothing_grows_without_a_stop_and_an_equal_stop_is_fine(rig):
     assert wait(rig.exchange.send(bare)) == bybit.REFUSED
     assert len(rig.fake.paths()) == count
     same = live.SetStop(X, D(rig.fake.stops[X]["triggerPrice"]))
-    assert wait(rig.exchange.set_stop(same)) == bybit.SENT
+    assert wait(rig.exchange.set_stop(same)) == bybit.SAME
 
 
 def test_an_order_that_was_planned_but_never_left_is_over_after_a_restart(rig):
