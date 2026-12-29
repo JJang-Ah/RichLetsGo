@@ -7,6 +7,7 @@ below are for this check only and are no proposal for operating values.
 """
 
 import asyncio
+import copy
 import hashlib
 import json
 import sqlite3
@@ -28,6 +29,7 @@ import d121_live_guard as guard
 import d121_live_orders as pieces
 import d121_live_run as run
 import d121_live_targets as targets
+import d121_rules as rules
 import d121_small as small
 
 from richletsgo.exchange.bybit.rest import RestClient, Transport
@@ -493,13 +495,23 @@ class Player(run.Runner):
     def _ours(self, row: bybit.Open) -> bool:
         """Also the closing that T9 has asked for, while it is being filled; it is proven later."""
         marks, stop = self.plan.marks, row.stop
-        if self.plan.now.name == "T9" and marks.get("asked") and not row.name:
-            symbol, change = marks["expected"][len(marks["asked"]) - 1]
-            asked = (stop.symbol, stop.quantity) == (symbol, Decimal(change))
-            plain = row.kind == "Market" and stop.kind in ORDINARY
-            if asked and plain and symbol not in marks["closed"]:
-                return True
+        if self.plan.now.name == "T9" and row.kind == "Market" and stop.kind in ORDINARY:
+            for i in range(len(marks.get("asked", []))):
+                symbol, change = marks["expected"][i]
+                if not row.name and (stop.symbol, stop.quantity) == (symbol, Decimal(change)):
+                    return self._one_order(i, row.id)
         return super()._ours(row)
+
+    def _one_order(self, index: int, name: str) -> bool:
+        """A notice is for one order: the first one seen, open or filled, also after a restart."""
+        ids = self.plan.marks["ids"]
+        if len(ids) == index:
+            ids.append(name)
+            try:
+                self._keep_plan()
+            except sqlite3.Error:
+                return False  # after a restart any other one could take its place
+        return index < len(ids) and ids[index] == name
 
     def _closed(self) -> str:
         over = self.plan.over
@@ -1012,7 +1024,7 @@ class Player(run.Runner):
                 books = self.desk.books
                 expected = [[s, str(-books.position(s))] for s in (self.plan.b, self.plan.a)]
                 marks |= {"expected": expected, "orders": len(self.desk.state.orders)}
-                marks |= {"asked": [], "proof": {}, "closed": []}
+                marks |= {"asked": [], "ids": [], "proof": {}, "closed": []}
                 self._ask_to_close(0)
             return
         if look is None:
@@ -1022,6 +1034,8 @@ class Player(run.Runner):
         found = await self._by_hand(look)
         if isinstance(found, str):
             return self.halt(found)
+        if found and not self._money_fits(look):
+            return
         if found and "first_at" not in marks:
             marks["first_at"] = found[0]
         if "first_at" in marks and "second" not in marks:
@@ -1035,6 +1049,44 @@ class Player(run.Runner):
             elif look.at - marks.setdefault("empty", look.at) > 2 * run.LAG:
                 self._pass(closed_by_hand=2, bought_back=0, position="0", orders="0")
                 self.end("T9 is over and the account is empty; it can be given back")
+
+    def _money_fits(self, look: bybit.Look) -> bool:
+        """Whether the closings by hand explain everything that the books of the desk do not."""
+        marks, desk = self.plan.marks, self.desk
+        waiting = desk.pending() or self.link.unsure or not self._settled()
+        if waiting or any(e.closed is None for e in desk.journal.events.values()):
+            marks.pop("empty", None)  # not known yet, which is neither a fit nor a difference
+            return False
+        why = self._difference(look)
+        if not why:
+            marks.pop("unequal", None)
+            return True
+        marks.pop("empty", None)
+        if look.at - marks.setdefault("unequal", look.at) > NAKED:  # the lists may trail
+            self.halt(f"the closings by hand do not explain the account: {why}")
+        return False
+
+    def _difference(self, look: bybit.Look) -> str:
+        """The usual comparison, on a copy of the books that has the closings by hand as well.
+
+        Which strategy they are given to changes nothing in the sum of both.
+        """
+        trial = copy.copy(self.desk)
+        trial.journal = copy.deepcopy(self.desk.journal)
+        trial._changed()
+        now, positions = look.holdings, look.holdings.positions
+        moved = sum(map(Decimal, self.link.moved.values()), ZERO)
+        try:
+            for fill in look.fills:
+                if fill.id in self.desk.state.strange:
+                    trial.journal.own(fill.order, "D")
+                    trial.journal.add_fill(fill)
+            books = trial.books
+            if books.problems or books.net != {s: p.quantity for s, p in positions.items()}:
+                return next(iter(books.problems), "the positions differ")
+            return next(iter(trial.money(positions, now.wallet, moved, now.unrealised)), "")
+        except (rules.Hold, ArithmeticError, LookupError) as problem:
+            return f"it cannot be calculated ({guard.where(problem)})"
 
     def _ask_to_close(self, index: int) -> None:
         symbol, change = self.plan.marks["expected"][index]
@@ -1059,7 +1111,7 @@ class Player(run.Runner):
             whole = len(orders) == 2 and {f.symbol for f in fills} == set(self.pair)
             return "the second contract was closed too early" if whole else UNEXPECTED
         rows = zip(marks["expected"], marks["asked"], orders.items(), strict=False)
-        for (symbol, change), asked, (name, parts) in rows:
+        for i, ((symbol, change), asked, (name, parts)) in enumerate(rows):
             total, wanted = sum((f.quantity for f in parts), ZERO), Decimal(change)
             last = max(f.at for f in parts)
             # A liquidation or ADL has its kind before its number, a stop is named by the exchange.
@@ -1069,6 +1121,8 @@ class Player(run.Runner):
                 return UNEXPECTED
             if abs(total) > abs(wanted):
                 return UNEXPECTED
+            if not self._one_order(i, name):
+                return "another order than the one that was seen first"
             proven = total == wanted and await self._proven(name, symbol, wanted, asked)
             if proven is None:
                 return "a closing that was not one market order by hand"

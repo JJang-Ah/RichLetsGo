@@ -5,6 +5,7 @@ import copy
 import dataclasses
 import json
 import shutil
+import sqlite3
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -1038,6 +1039,193 @@ def test_any_other_open_order_stops_t9(t9, change):
     s.fake.outside["z"] = row | change
     s.tick()
     assert "open order" in s.plan.over
+
+
+def open_closing(s, symbol, order):
+    """The closing that was asked for, as it stands in the list of open orders."""
+    net = s.fake.position[symbol]
+    row = dict(symbol=symbol, side="Sell" if net > 0 else "Buy", qty=str(abs(net)))
+    return OUTSIDE | row | dict(orderId=order, orderType="Market")
+
+
+def test_one_notice_is_for_one_order_only(t9):
+    """Codex's case: two open orders of the same kind were both excused."""
+    s = t9
+    s.fake.outside |= {o: open_closing(s, B, o) for o in "zw"}
+    s.tick()
+    assert "open order" in s.plan.over and s.plan.marks["ids"] == ["z"]
+    assert set(s.fake.outside) == {"z", "w"}  # nothing is cancelled
+
+
+@pytest.mark.parametrize("again", [False, True])
+@pytest.mark.parametrize("way", ["open", "filled"])
+@pytest.mark.parametrize("which", [0, 1])
+def test_another_order_never_takes_the_place_of_the_first(t9, again, way, which):
+    s, symbol = t9, (B, A)[which]
+    if which:
+        s.by_hand(B, "app1")
+        s.tick(3)
+        s.second_notice()
+    s.fake.outside["z"] = open_closing(s, symbol, "z")
+    s.tick(5)  # the same one may be seen for as long as it is open
+    assert not s.plan.over and s.plan.marks["ids"][which:] == ["z"]
+    del s.fake.outside["z"]
+    if again:
+        s.start()
+    s.tick(2)
+    assert not s.plan.over
+    if way == "open":
+        s.fake.outside["w"] = open_closing(s, symbol, "w")
+    else:
+        s.by_hand(symbol, "w")
+    s.tick(2)
+    assert s.plan.over.startswith("stopped")
+    s.tick(40)
+    assert not s.runner.link.emptied
+
+
+def test_the_first_order_is_kept_at_once(t9):
+    """The program is killed in the very look that has seen it."""
+    s = t9
+    s.fake.outside["z"] = open_closing(s, B, "z")
+
+    def killed(look):
+        raise KeyboardInterrupt
+
+    s.runner._before = killed
+    with pytest.raises(KeyboardInterrupt):
+        s.tick()
+    s.start()
+    assert s.plan.marks["ids"] == ["z"]
+
+
+def test_an_order_that_cannot_be_kept_is_not_excused(t9):
+    s = t9
+    s.fake.outside["z"] = open_closing(s, B, "z")
+
+    def full():
+        raise sqlite3.OperationalError
+
+    s.runner._keep_plan = full
+    s.tick()
+    assert s.plan.over.startswith("stopped") and s.fake.stops  # and protection goes on
+
+
+def finished(s, between=lambda s: None, after=lambda s: None):
+    """Both closings by hand, with something else that happens after one of them."""
+    s.by_hand(B, "app1")
+    s.tick(3)
+    between(s)
+    s.tick(37)
+    if not s.plan.over:
+        s.second_notice()
+        s.by_hand(A, "app2")
+        after(s)
+        s.tick(35)
+    return s
+
+
+def pay(s):
+    """A settlement of A alone: B is closed by now. It is well above the tolerance."""
+    s.fake.pay(A, D("0.003"))
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        lambda s: None,
+        lambda s: s.fake.move(D(100)),
+        lambda s: s.fake.move(D(-7)),
+        pay,
+        lambda s: s.fake.price.update({A: D(23)}),
+    ],
+)
+def test_what_the_account_explains_itself_does_not_keep_t9_open(t9, event):
+    """Fees and results of the closings, settlements, deposits and withdrawals."""
+    s = finished(t9, between=event)
+    assert s.plan.over == "passed" and s.runner.link.emptied
+
+
+@pytest.mark.parametrize("amount", ["100", "-100", "0.02", "-0.02"])
+@pytest.mark.parametrize("when", ["between", "after"])
+def test_money_that_nothing_explains_keeps_t9_from_passing(t9, amount, when):
+    """Codex's case: 100 USDT more, without any record of where they come from."""
+    s = finished(t9, **{when: lambda s: setattr(s.fake, "wallet", s.fake.wallet + D(amount))})
+    assert "do not explain" in s.plan.over and s.plan.over.startswith("stopped")
+    s.tick(60)
+    assert not s.runner.link.emptied
+    if when == "between":
+        assert len(s.plan.marks["asked"]) == 1 and s.fake.stops[A]  # A keeps its protection
+
+
+def test_money_that_changes_between_the_two_last_looks_is_noticed(t9):
+    def later(s):
+        s.tick(10)
+        assert "empty" in s.plan.marks and not s.plan.over
+        s.fake.wallet += 1
+
+    s = finished(t9, after=later)
+    s.tick(5)
+    assert "do not explain" in s.plan.over and not s.runner.link.emptied
+
+
+def test_a_settlement_that_is_listed_late_is_waited_for(t9):
+    """The wallet has it before the log does."""
+    real = t9.fake.account_transaction_log
+
+    def between(s):
+        pay(s)
+        until = s.fake.now() + 15_000
+        s.fake.account_transaction_log = lambda p: (
+            real(p) if s.fake.now() > until else dict(real(p), list=real(p)["list"][1:])
+        )
+
+        s.tick(5)
+        assert "unequal" in s.plan.marks and not s.plan.over
+        s.tick(15)
+        assert "unequal" not in s.plan.marks  # and the next one is waited for just as long
+
+    s = finished(t9, between=between)
+    assert s.plan.over == "passed" and s.runner.link.emptied
+
+
+def test_a_settlement_that_does_not_fit_the_position_is_a_difference(t9):
+    """The wallet and the log agree, but the amount is not what this position owes."""
+
+    def between(s):
+        pay(s)
+        s.fake.log[-1] |= dict(funding="-1", change="-1")
+        s.fake.wallet += D("0.063") - 1
+
+    s = finished(t9, between=between)
+    assert "do not explain" in s.plan.over and not s.runner.link.emptied
+
+
+def test_the_two_last_looks_begin_again_after_a_difference(t9):
+    def after(s):
+        s.tick(15)
+        assert "empty" in s.plan.marks
+        s.fake.wallet += 1
+        s.tick(3)
+        s.fake.wallet -= 1
+        s.tick(15)
+        assert not s.plan.over and s.plan.marks["empty"]
+
+    s = finished(t9, after=after)
+    assert s.plan.over == "passed"
+
+
+@pytest.mark.parametrize(
+    "unknown",
+    [
+        lambda s: s.runner.link.unsure.update({A: s.fake.now() + 10**9}),
+        lambda s: setattr(s.runner, "_settled", lambda: False),
+    ],
+)
+def test_what_is_not_known_yet_keeps_t9_from_passing(t9, unknown):
+    s = finished(t9, after=unknown)
+    s.tick(60)
+    assert not s.plan.over and not s.runner.link.emptied
 
 
 def test_the_time_of_a_notice_is_kept_before_it_is_told(t9):
