@@ -405,6 +405,11 @@ class Desk:
         self.journal.add_funding(funding)
         self._changed()
 
+    def unsettle(self, name: str) -> None:
+        """Take back a settlement between the books: a late fill shows a real position there."""
+        if self.journal.fundings.pop(name, None) is not None:
+            self._changed()
+
     def finish(self, order: str, filled: Decimal) -> None:
         """The exchange has ended this order. It counts as done once its executions are here."""
         known = self.state.orders[order]

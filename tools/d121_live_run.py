@@ -45,6 +45,7 @@ ZERO = Decimal(0)
 LAG = 10_000  # the exchange's lists may trail its trades by this much
 OVERLAP = 300_000  # read again before the last known moment
 SHOWN = 10_000  # an accepted order that is not shown for this long counts as unanswered
+PLANS = 6  # changes of a settlement plan that are remembered
 SETTLED = 600_000  # after this, an hour without a published rate had no settlement
 QUICK, CALM = 1.0, 5.0  # seconds between looks
 FRESH, STALE = 60_000, 600_000  # age of contract limits inside and outside the window
@@ -156,9 +157,13 @@ class Link:
     rated: int  # last hour whose cancelled-out holdings were noted in `owed`
     moved: dict[str, str] = field(default_factory=dict)  # deposits and withdrawals
     unsure: dict[str, int] = field(default_factory=dict)  # stop changes without an answer
-    owed: dict[str, int] = field(default_factory=dict)  # settlements between the books, unknown
+    owed: dict[str, bool] = field(default_factory=dict)  # unknown between the books; surely due?
+    again: dict[str, int] = field(default_factory=dict)  # changed by a late fill from this hour on
+    plans: dict[str, list[list[int]]] = field(default_factory=dict)  # first and last seen, plan
+    apart: int = 0  # since when an execution may be missing, as the positions differ
+    absent: dict[str, int] = field(default_factory=dict)  # sent, but the user found no such order
     asked: dict[str, list[tuple[str, int]]] = field(default_factory=dict)  # stop price, last fill
-    sent: dict[str, int] = field(default_factory=dict)  # orders whose end is not known yet
+    sent: dict[str, int] = field(default_factory=dict)  # orders not yet explained by their fills
     wish: int = 0  # the last one that was carried out
 
 
@@ -400,12 +405,26 @@ class Runner:
     def _strategic(self, order: str) -> bool:
         return self.desk.journal.owners[order] in ledger.STRATEGIES
 
+    def _since(self) -> tuple[int, int]:
+        """From where on executions are read: ordinarily, and for what is still unexplained.
+
+        An execution can appear late. While an order lacks some, or the positions differ, they
+        are read from that time on, however long it takes.
+        """
+        link, now = self.link, self.exchange.now()
+        usual = max(link.begun, link.known - OVERLAP)
+        link.absent = {k: at for k, at in link.absent.items() if now - at < bybit.RECENT}
+        open_since = [at - LAG for at in (*link.sent.values(), *link.absent.values())]
+        open_since += [link.apart] if link.apart else []
+        return usual, max(link.begun, min([usual, *open_since]))
+
     async def _look(self) -> bybit.Look | None:
         """Read the account and book what is new."""
         desk, link, exchange = self.desk, self.link, self.exchange
         try:
             await self._ends()
-            look = await exchange.look(max(link.begun, link.known - OVERLAP))
+            usual, since = self._since()
+            look = await exchange.look(since)
         except bybit.Unclear as problem:
             print("no clear answer:", problem, file=sys.stderr)
             return None
@@ -417,7 +436,17 @@ class Runner:
             if desk.journal.fundings.get(paid.id) != paid:
                 self._book(paid.id, partial(desk.settle, paid))
         link.moved |= {k: str(v) for k, v in look.moved.items()}
-        if look.whole:
+        for name in list(link.sent):
+            order = desk.state.orders[name]
+            if order.final is not None and desk.journal.filled(name) == order.final:
+                del link.sent[name]
+        held = look.holdings.positions
+        differ = any(
+            desk.books.position(s) != (held[s].quantity if s in held else ZERO)
+            for s in {*held, *desk.books.net}
+        )
+        link.apart = (link.apart or usual) if differ else 0
+        if look.first <= usual:
             link.known = max(link.known, look.at - LAG)
         else:
             text = "executions older than a week cannot be read any more; the books have a gap"
@@ -448,7 +477,6 @@ class Runner:
             return
         if filled is not None:
             self._book(order.id, partial(self.desk.finish, order.id, filled))
-            self.link.sent.pop(order.id, None)
         elif not order.lost and not shown:
             if self.exchange.now() - self.link.sent.get(order.id, 0) >= SHOWN:
                 self.desk.lose(order.id)
@@ -456,9 +484,13 @@ class Runner:
 
     def _record(self, fill: ledger.Fill) -> None:
         order = self.desk.state.orders.get(fill.order)
-        over = order is not None and order.final is not None
+        over, link = order is not None and order.final is not None, self.link
         self._book(fill.id, partial(self.desk.record, fill, self.exchange.now()))
+        first = feeds.hour_of(fill.at) + 1
+        if fill.id in self.desk.journal.fills and first <= link.rated:
+            link.again[fill.symbol] = min(first, link.again.get(fill.symbol, first))
         if over and order is not None and order.final is None:
+            link.sent[order.id] = min(fill.at, link.absent.pop(order.id, fill.at))
             self.alert(f"{order.id} was over but has an execution; it is looked up again")
 
     async def _adopt(self, fill: ledger.Fill, stopped: frozenset[str]) -> None:
@@ -512,39 +544,83 @@ class Runner:
         Each one stays owed until the exchange has said what it was or that there was none. A
         failed question says neither, and no contract waits for another one.
         """
-        link, journal = self.link, self.desk.journal
+        link = self.link
         for hour in range(link.rated + 1, feeds.hour_of(link.known) + 1):
-            at = live.hour_ms(hour)
-            books = journal.books(until=at)
-            for symbol in books.symbols():
-                if not books.position(symbol):
-                    link.owed[f"{symbol}@{at}"] = at
+            self._level(hour)
             link.rated = hour
-        await asyncio.gather(*(self._owed(name, at) for name, at in list(link.owed.items())))
+        for symbol, first in list(link.again.items()):
+            for hour in range(first, link.rated + 1):
+                self._level(hour, symbol)
+            del link.again[symbol]
+        await asyncio.gather(*(self._owed(name) for name in list(link.owed)))
 
-    async def _owed(self, name: str, at: int) -> None:
-        symbol, now = name.partition("@")[0], self.exchange.now()
+    def _level(self, hour: int, only: str = "") -> None:
+        """Note what the strategies held against each other at this hour, by all known fills."""
+        at = live.hour_ms(hour)
+        books = self.desk.journal.books(until=at)
+        held = books.symbols()
+        for symbol in [only] if only else held:
+            name = f"{symbol}@{at}"
+            if symbol not in held or books.position(symbol):
+                self.link.owed.pop(name, None)  # the account itself has it, or there was nothing
+                self.desk.unsettle(name)
+            elif name not in self.desk.journal.fundings:
+                self.link.owed.setdefault(name, False)
+
+    async def _owed(self, name: str) -> None:
+        """Once a settlement is known to have been due, only its published value ends it."""
+        symbol, _, moment = name.partition("@")
+        link, at, now = self.link, int(moment), self.exchange.now()
+        found, none = None, False
         try:
             found = await self.exchange.rate(symbol, at)
-            due = await self.exchange.due(symbol, at) if found is None else True
+            if found is None:
+                self._plan(symbol, await self.exchange.schedule(symbol))
+                none = self._passed_by(symbol, at) or now - at >= SETTLED
         except bybit.Unclear as problem:
             print("no clear answer:", problem, file=sys.stderr)
-            found, due = None, True
+        link.owed[name] = link.owed[name] or self._was_due(symbol, at)
         if found is not None:
             paid = ledger.Funding(name, at, symbol, *found, None)
             self._book(name, partial(self.desk.settle, paid))
-        if found is not None or due is False or (due is None and now - at >= SETTLED):
-            del self.link.owed[name]
+        if found is not None or (none and not link.owed[name]):
+            del link.owed[name]
         elif now - at >= SETTLED:
             text = f"the settlement {name} is still not known; new risk waits for it"
             self.tell(desk_warning(self.desk, name, text, now))
 
+    def _plan(self, symbol: str, seen: bybit.Schedule | None) -> None:
+        """Remember from when to when the same plan was seen; a changed one never replaces it."""
+        if seen is None:
+            return
+        at, coming, every = seen
+        plans = self.link.plans.setdefault(symbol, [])
+        if plans and plans[-1][2:] == [coming, every]:
+            plans[-1][1] = max(plans[-1][1], at)
+        else:
+            plans.append([at, at, coming, every])
+            del plans[:-PLANS]
+
+    def _was_due(self, symbol: str, at: int) -> bool:
+        """Any plan that named this moment, before it or as the last settlement after it."""
+        return any(
+            coming == at or (last >= at and coming - every == at)
+            for _, last, coming, every in self.link.plans.get(symbol, [])
+        )
+
+    def _passed_by(self, symbol: str, at: int) -> bool:
+        """The same plan was seen before and after this moment, and it had none in between."""
+        return any(
+            coming - every <= first < at < last and at < coming
+            for first, last, coming, every in self.link.plans.get(symbol, [])
+        )
+
     def _settled(self) -> bool:
         """Nothing is owed between the books, up to this hour."""
-        books = self.desk.books
+        books, link = self.desk.books, self.link
         level = all(books.position(s) for s in books.symbols())
-        return not self.link.owed and (
-            level or self.link.rated >= feeds.hour_of(self.exchange.now())
+        return not (link.owed or link.again) and (
+            level or link.rated >= feeds.hour_of(self.exchange.now())
         )
 
     async def _facts(self, look: bybit.Look | None, signal: Signal) -> live.Facts:
@@ -557,6 +633,9 @@ class Runner:
         listed = sorted(s for s in symbols if s in exchange.listed)
         contracts = {s: c for s in listed if (c := await self._contract(s)) is not None}
         quotes = await asyncio.gather(*(exchange.quote(s) for s in listed))
+        for symbol, seen in exchange.schedules.items():
+            self._plan(symbol, seen)
+        exchange.schedules.clear()
         held = look.holdings if look else bybit.Holdings({}, ZERO, ZERO, None, False)
         return live.Facts(
             quotes={s: q for s, q in zip(listed, quotes, strict=True) if q is not None},
@@ -724,11 +803,14 @@ class Runner:
                 answer = "not understood"
             gone = word == "absent" and answer == "done"
             sent = self.link.sent.pop(name, None) if gone else None
+            if sent is not None:
+                self.link.absent[name] = sent  # an execution of it is still looked for
             self.link.wish = number
             if not self._save(answer):
                 self.link.wish, state.paused = last, paused or state.paused
                 if gone and order is not None:
                     order.final, order.lost = None, True
+                    self.link.absent.pop(name, None)
                     self.link.sent |= {} if sent is None else {name: sent}
                 return False
             self.alert(f"{what}: {answer}", False)
@@ -745,10 +827,11 @@ class Runner:
             return "this order is not unexplained"
         if look is None:
             return "the exchange did not answer; ask again"
-        since = max(self.link.begun, self.link.known - OVERLAP)
+        _, since = self._since()
         try:
             shown, _ = await self.exchange.ended(order)
-            fills, _ = await self.exchange.fills(since, self.exchange.now())
+            now = self.exchange.now()
+            fills, _ = await self.exchange.fills(max(since, now - bybit.RECENT), now)
         except bybit.Unclear:
             return "the exchange did not answer; ask again"
         if shown:

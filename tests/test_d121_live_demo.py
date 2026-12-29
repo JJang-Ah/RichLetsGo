@@ -222,10 +222,10 @@ class Fake:
         return {"list": [{"accountType": "UNIFIED", "coin": [coin]}]}
 
     def account_transaction_log(self, p):
-        assert int(p["endTime"]) - int(p["startTime"]) <= 7 * live.DAY
         return self.page(p, self.since(p, self.log, "transactionTime"))
 
     def since(self, p, rows, name):
+        assert int(p["endTime"]) - int(p["startTime"]) <= 7 * live.DAY
         return [r for r in rows if int(p["startTime"]) <= int(r[name]) <= int(p["endTime"])][::-1]
 
     def page(self, p, rows):
@@ -543,7 +543,7 @@ def test_a_settlement_that_is_published_late_is_waited_for(rig, late):
     at = live.hour_ms(MONDAY + 2)
     rig.to(MONDAY + 2, late)
     rig.tick()
-    assert not rig.desk.books.side["R"].funding and list(rig.runner.link.owed.values()) == [at]
+    assert not rig.desk.books.side["R"].funding and list(rig.runner.link.owed) == [f"{X}@{at}"]
     rig.fake.rates[X, at] = D("0.001")
     rig.tick()
     assert rig.desk.books.side["R"].funding
@@ -1743,6 +1743,7 @@ def test_p1_4_an_order_is_not_called_absent_without_the_file(rig):
     rig.store.wish(f"absent {order.id}", 0)
     rig.tick()
     assert order.lost and order.final is None and order.id in rig.runner.link.sent
+    assert not rig.runner.link.absent
     repair()
     rig.tick()
     assert order.final == 0 and not order.lost and not rig.runner.link.sent
@@ -1758,16 +1759,19 @@ def hidden_order(rig):
     return order
 
 
-@pytest.mark.parametrize("seen", ["long ago", "before", "in the same look", "while asking"])
+@pytest.mark.parametrize(
+    "seen", ["long ago", "before", "in the same look", "while asking", "asking late"]
+)
 def test_p2_5_an_order_with_an_execution_cannot_be_called_absent(rig, seen):
     order = hidden_order(rig)
     if seen in ("before", "long ago"):
         rig.tick()
-        rig.later(1_200_000 if seen == "long ago" else 0)
+        rig.later(8 * live.DAY if seen == "long ago" else 0)
         rig.tick(2)
-    elif seen == "while asking":
+    elif seen in ("while asking", "asking late"):
         rig.fake.hidden.add("e1")
         rig.tick()
+        rig.later(1_200_000 if seen == "asking late" else 0)
         good = rig.exchange.ended
         asked = []
 
@@ -1984,8 +1988,9 @@ def test_p2_7_no_new_risk_while_the_books_owe_each_other(rig):
     rig.tick(3)
     assert rig.desk.books.side["R"].funding < 0
     assert "a settlement is not known" not in rig.desk.halts("D")
-    rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
     coming(rig, 8)
+    rig.tick()
+    rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
     rig.tick(4)
     assert len(rig.fake.bodies(CREATE)) == 3
 
@@ -2011,23 +2016,446 @@ def test_p2_7_a_failed_question_never_means_that_there_was_none(rig):
     assert rig.desk.books.side["R"].funding < 0 and not rig.runner.link.owed
 
 
+PLAN = "/v5/market/tickers"
+NONE = dict(nextFundingTime="", fundingIntervalHour="")
+
+
+def across(rig, before, after, late=30_000):
+    """R and D cancel out; the plan as it is seen before this hour, and after it."""
+    entered(rig, r={X: 0.4}, d={X: -0.4})
+    for plan in (before, after):
+        if plan is None:
+            rig.fake.next[X] = NONE
+        else:
+            coming(rig, *plan)
+        rig.tick(2)
+        if plan is before:
+            rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
+            rig.to(MONDAY + 2, late)
+    return bool(rig.runner.link.owed)
+
+
 @pytest.mark.parametrize(
-    "hours, every, late, owed",
+    "before, after, soon, later",
     [
-        (6, 8, 30_000, False),  # the calendar shows that this hour had none
-        (8, 8, 30_000, True),  # it had one, which is not published yet
-        (8, 8, 700_000, True),  # and then time alone does not settle it
-        (0, 8, 30_000, True),  # the calendar has not moved on yet
-        (0, 8, 700_000, False),  # no answer from it: the ten minutes decide
+        ((6, 8), (6, 8), False, False),  # the same plan on both sides has none in between
+        ((0, 8), (8, 8), True, True),  # it was announced, and it has happened
+        ((0, 8), (0, 8), True, True),  # announced; the plan has not moved on yet
+        ((0, 8), (6, 8), True, True),  # announced, whatever is said afterwards
+        ((0, 8), None, True, True),
+        ((6, 8), (8, 8), True, True),  # only said afterwards, but clearly
+        (None, (8, 8), True, True),
+        ((6, 8), (7, 8), True, False),  # changed meanwhile: neither side proves anything
+        ((6, 8), (6, 4), True, False),
+        ((6, 4), (6, 4), True, False),  # a plan that contradicts itself
+        ((-1, 8), (-1, 8), True, False),  # an old one that is still shown
+        ((8, 8), (6, 8), True, False),  # the first plan leaves this hour out
+        (None, (6, 8), True, False),  # what is said now does not count for the past
+        (None, None, True, False),  # no plan at all: the ten minutes decide
     ],
 )
-def test_p2_7_the_calendar_says_whether_there_was_one(rig, hours, every, late, owed):
+def test_r2_a_the_plan_has_to_cover_the_hour(tmp_path, before, after, soon, later):
+    for name, late, owed in (("soon", 30_000, soon), ("later", 700_000, later)):
+        (tmp_path / name).mkdir()
+        rig = Rig(tmp_path / name)
+        assert across(rig, before, after, late) == owed
+        assert ("a settlement is not known" in rig.desk.halts("D")) == owed
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("change", ["plan", "silence", "no plan", "time", "next settlement"])
+def test_r2_a_a_settlement_that_was_due_waits_for_its_value(rig, change, restart):
     level(rig)
-    coming(rig, hours, every)
-    rig.to(MONDAY + 2, late)
+    coming(rig, 8)
     rig.tick()
+    name = f"{X}@{live.hour_ms(MONDAY + 2)}"
+    assert rig.runner.link.owed == {name: True}
+    if change == "plan":
+        coming(rig, 6)
+    elif change == "silence":
+        rig.fake.faults[PLAN] = "lost"
+    elif change == "no plan":
+        rig.fake.next[X] = NONE
+    elif change == "next settlement":
+        coming(rig, 16)
+    if restart:
+        rig.start()
+    rig.tick(3)
+    rig.to(MONDAY + 2, 610_000)
+    rig.tick(3)
+    rig.fake.faults.pop(PLAN, None)
+    for _ in range(9 if change == "next settlement" else 1):
+        rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
+        rig.tick(2)
+    assert rig.runner.link.owed[name] and len(rig.fake.bodies(CREATE)) == 2
+    assert any(f"the settlement {name} is still not known" in a for a in rig.alerts())
+    rig.fake.rates[X, live.hour_ms(MONDAY + 2)] = D("0.001")
+    rig.tick()
+    side = rig.desk.books.side
+    assert side["R"].funding == -side["D"].funding == -D("0.001") * 100 * rig.held()[0]
+    assert name not in rig.runner.link.owed
+
+
+@pytest.mark.parametrize("blank", ["nextFundingTime", "fundingIntervalHour"])
+@pytest.mark.parametrize("value", ["", "0", None])
+def test_r2_a_half_a_plan_is_an_answer_without_one(rig, blank, value):
+    coming(rig, 6)
+    rig.fake.next[X][blank] = value
+    assert wait(rig.exchange.schedule(X)) is None
+
+
+def test_r2_a_the_plan_of_another_contract_is_no_answer(rig):
+    good = rig.fake.market_tickers
+
+    def other(p):
+        reply = good(p)
+        reply["list"][0]["symbol"] = Y
+        return reply
+
+    rig.fake.market_tickers = other
+    with pytest.raises(bybit.Unclear):
+        wait(rig.exchange.schedule(X))
+
+
+def test_r2_c_the_exchange_s_clock_may_be_a_little_behind(rig):
+    order = hidden_order(rig)
+    late_fill(rig, rig.fake.now() - 3000)
+    rig.fake.hidden.add("e1")
+    rig.later(360_000)
+    rig.tick()
+    rig.runner.link.apart = 0  # only the order itself says from when on it is read
+    rig.fake.hidden.clear()
+    rig.tick(2)
+    assert rig.held()[0] == D("0.6") and order.final == D("0.6")
+
+
+def test_r2_c_an_order_older_than_a_week_can_still_be_called_absent(rig):
+    order = hidden_order(rig)
+    rig.fake.position.clear()
+    rig.fake.average.clear()
+    rig.fake.hidden.add("e1")
+    rig.later(9 * live.DAY)
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    assert order.final == 0 and not order.lost
+
+
+@pytest.mark.parametrize("fault, owed", [("lost", True), (10006, True), (None, False)])
+def test_r2_a_silence_about_the_plan_is_not_an_answer_without_one(rig, fault, owed):
+    level(rig)
+    rig.fake.faults[PLAN] = fault
+    rig.to(MONDAY + 2, 610_000)
+    rig.tick(2)
     assert bool(rig.runner.link.owed) == owed
-    assert ("a settlement is not known" in rig.desk.halts("D")) == owed
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [dict(nextFundingTime="soon"), dict(fundingIntervalHour="-8"), dict(nextFundingTime="-1")],
+)
+def test_r2_a_a_damaged_plan_is_no_answer_and_spares_the_price(rig, plan):
+    level(rig)
+    coming(rig, 6)
+    rig.fake.next[X] |= plan
+    rig.to(MONDAY + 2, 610_000)
+    rig.tick(2)
+    assert rig.runner.link.owed and wait(rig.exchange.quote(X)) is not None
+
+
+def late_fill(rig, at, symbol=X):
+    """The newest execution happened at `at` and is not listed yet. Returns what lists it."""
+    rig.fake.fills[-1]["execTime"] = str(at)
+    name = rig.fake.fills[-1]["execId"]
+    rig.fake.hidden.add(name)
+    return lambda: rig.fake.hidden.discard(name)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("before, paid", [(1, True), (0, False)])
+def test_r2_b_a_late_fill_before_the_hour_makes_them_owe_each_other(rig, restart, before, paid):
+    at = live.hour_ms(MONDAY + 2)
+    real, shows = rig.fake.order_create, []
+
+    def create(p):
+        out = real(p)
+        if p["side"] == "Sell":
+            shows.append(late_fill(rig, at - before))
+        return out
+
+    rig.fake.order_create = create
+    rig.goal(r={X: 0.4}, d={X: -0.4})
+    rig.tick(3)
+    rig.fake.rates[X, at] = D("0.001")
+    rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
+    rig.tick(2)
+    assert rig.runner.link.rated == MONDAY + 2 and not rig.desk.journal.fundings
+    count = len(rig.fake.bodies(CREATE))
+    if restart:
+        rig.start()
+    shows[0]()
+    rig.tick()
+    side = rig.desk.books.side
+    size = rig.held()[0]
+    assert size == -rig.held()[1] and len(rig.fake.bodies(CREATE)) >= count
+    assert side["R"].funding == -side["D"].funding == (-size / 10 if paid else 0)
+    rig.tick(3)
+    rig.quiet()
+    assert len(rig.desk.journal.fundings) == paid  # once
+
+
+def test_r2_b_nothing_new_goes_out_before_that_is_known(rig):
+    at = live.hour_ms(MONDAY + 2)
+    entered(rig, r={X: 0.4}, d={X: -0.4})
+    rig.next(r={X: 0.4}, d={X: -0.4, Y: 0.3})
+    rig.runner.link.rated = MONDAY + 2  # as if the last fill had not been known in time
+    rig.runner.link.again[X] = MONDAY + 2
+    rig.fake.faults[FUNDING] = "lost"
+    rig.tick(3)
+    assert len(rig.fake.bodies(CREATE)) == 2 and list(rig.runner.link.owed) == [f"{X}@{at}"]
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("known", [True, False])
+def test_r2_b_a_late_fill_can_also_show_a_real_position(rig, restart, known):
+    """They seemed to cancel out, but the account itself had a position and was paid for it."""
+    at = live.hour_ms(MONDAY + 2)
+    entered(rig, r={X: 0.4}, d={X: -0.4})
+    order = live.Order(f"dD-{MONDAY + 1}-7-{X}", X, D("0.1"), "safe")
+    rig.desk.state.orders[order.id] = order
+    rig.desk.journal.own(order.id, "D")
+    rig.runner.link.sent[order.id] = rig.fake.now()
+    order.final = order.quantity
+    rig.fake.trade(X, D("0.1"), "o-late", order.id)
+    show = late_fill(rig, at - 1)
+    if known:
+        rig.fake.rates[X, at] = D("0.001")
+    rig.to(MONDAY + 2, 20)
+    rig.fake.pay(X, D("0.001"))
+    rig.to(MONDAY + 2, 30_000)
+    rig.tick(2)
+    name = f"{X}@{at}"
+    assert (name in rig.desk.journal.fundings) == known == (name not in rig.runner.link.owed)
+    if restart:
+        rig.start()
+    show()
+    rig.tick()
+    assert name not in rig.desk.journal.fundings and name not in rig.runner.link.owed
+    assert not rig.desk.books.problems and not rig.desk.trouble
+    side = rig.desk.books.side
+    assert side["R"].funding + side["D"].funding == D("-0.01")
+    rig.tick(2)  # what had no stop for that long is closed meanwhile
+    assert rig.desk.books.wallet() == rig.fake.wallet
+
+
+def by_hand(rig, name, symbol, quantity, at, listed=True):
+    """An order of a strategy that was filled at `at`, whatever the desk would have done."""
+    order = live.Order(name, symbol, D(quantity), "safe", final=D(quantity))
+    rig.desk.state.orders[name] = order
+    rig.desk.journal.own(name, name[1])
+    rig.runner.link.sent[name] = at
+    rig.fake.trade(symbol, D(quantity), f"o-{name}", name)
+    show = late_fill(rig, at)
+    if listed:
+        show()
+    return show
+
+
+def test_r2_b_every_hour_since_the_first_late_fill_is_looked_at_again(rig):
+    first, second, third = (live.hour_ms(MONDAY + n) for n in (2, 3, 4))
+    entered(rig, r={X: 0.5})
+    size = rig.held()[0]
+    shows = [
+        by_hand(rig, f"dD-{MONDAY + 1}-7-{X}", X, -size, first - 1, listed=False),
+        by_hand(rig, f"dD-{MONDAY + 2}-7-{X}", X, D("0.1"), second + 1, listed=False),
+    ]
+    rig.fake.rates |= {(X, at): D("0.001") for at in (first, second, third)}
+    rig.fake.attach = False
+    for hour in (2, 3, 4):
+        rig.to(MONDAY + hour, 30_000)
+        rig.tick()
+    assert rig.runner.link.rated == MONDAY + 4 and not rig.desk.journal.fundings
+    for show in shows:
+        show()
+    rig.tick()
+    paid = {f"{X}@{at}" for at in (first, second, third)}  # what was left over was closed
+    assert set(rig.desk.journal.fundings) == paid and not rig.fake.position
+    assert not rig.runner.link.again and not rig.runner.link.owed
+
+
+def test_r2_b_late_fills_can_show_that_nobody_held_it(rig):
+    at = live.hour_ms(MONDAY + 2)
+    entered(rig, r={X: 0.4}, d={X: -0.4})
+    size = rig.held()[0]
+    shows = [
+        by_hand(rig, f"dR-{MONDAY + 1}-7-{X}", X, -size, at - 2, listed=False),
+        by_hand(rig, f"dD-{MONDAY + 1}-7-{X}", X, size, at - 1, listed=False),
+    ]
+    rig.fake.rates[X, at] = D("0.001")
+    rig.to(MONDAY + 2, 30_000)
+    rig.tick(2)
+    assert rig.desk.journal.fundings
+    rig.fake.faults[FUNDING] = "lost"
+    for show in shows:
+        show()
+    rig.tick()
+    assert rig.held() == (0, 0) and not rig.desk.journal.fundings and not rig.runner.link.owed
+
+
+def test_r2_b_a_settlement_that_stands_is_not_asked_for_again(rig):
+    at = live.hour_ms(MONDAY + 2)
+    level(rig)
+    rig.fake.rates[X, at] = D("0.001")
+    rig.tick(2)
+    paid = dict(rig.desk.journal.fundings)
+    rig.fake.faults[FUNDING] = "lost"
+    rig.runner.link.again[X] = MONDAY + 2
+    assert not rig.runner._settled()
+    rig.tick()
+    assert rig.desk.journal.fundings == paid and len(paid) == 1
+    assert not rig.runner.link.owed and rig.runner._settled()
+
+
+def test_r2_a_what_was_due_outlives_the_plan_that_named_it(rig):
+    level(rig)
+    coming(rig, 8)
+    rig.tick()
+    name = f"{X}@{live.hour_ms(MONDAY + 2)}"
+    for hours in range(9, 9 + 2 * run.PLANS):
+        coming(rig, hours, 1)
+        rig.tick()
+    assert len(rig.runner.link.plans[X]) == run.PLANS
+    assert not rig.runner._was_due(X, live.hour_ms(MONDAY + 2))
+    rig.runner.link.again[X] = MONDAY + 2  # a late fill does not make it uncertain either
+    rig.to(MONDAY + 2, 700_000)
+    rig.tick(2)
+    assert rig.runner.link.owed == {name: True}
+
+
+def test_r2_c_what_is_listed_late_everywhere_is_still_found(rig):
+    """Neither the position nor the execution of a stop is shown for a minute."""
+    entered(rig)
+    good, before = (
+        rig.fake.position_list,
+        rig.fake.position_list({"settleCoin": "USDT", "limit": 200}),
+    )
+    rig.fake.fire(X)
+    rig.fake.hidden.add(rig.fake.fills[-1]["execId"])
+    rig.fake.position_list = lambda p: before if "settleCoin" in p else good(p)
+    rig.later(60_000)
+    rig.tick(2)
+    assert rig.held()[0] > 0 and not rig.runner.link.apart
+    rig.fake.position_list = good
+    rig.fake.hidden.clear()
+    rig.tick(2)
+    assert rig.held() == (0, 0) and len(rig.desk.journal.stops()) == 1
+
+
+def test_r2_c_an_absent_order_is_forgotten_after_a_week(rig):
+    rig.runner.link.absent["gone"] = rig.fake.now()
+    rig.later(8 * live.DAY)
+    rig.tick()
+    assert not rig.runner.link.absent
+
+
+def since(rig):
+    """From when on executions were read the last time."""
+    return int(rig.fake.bodies("/v5/execution/list")[-1]["startTime"])
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("position", ["shown", "hidden"])
+@pytest.mark.parametrize("stop", ["accepted", "refused"])
+@pytest.mark.parametrize("first", ["order", "execution", "both"])
+def test_r2_c_a_fill_that_is_listed_late_is_found_and_protected(
+    rig, restart, position, stop, first
+):
+    rig.fake.attach = False
+    rig.fake.faults[CREATE] = ["dropped"]
+    if stop == "refused":
+        rig.fake.faults[STOP] = 10001
+    rig.goal(r={X: 0.5})
+    good = rig.fake.position_list
+    order = f"dR-{MONDAY + 1}-0-{X}"
+    rig.fake.hidden |= {order, "e1"}
+    if position == "hidden":
+        rig.fake.position_list = lambda p: {"list": []} if "settleCoin" in p else good(p)
+    rig.tick()
+    rig.later(360_000)
+    rig.tick()
+    if restart:
+        rig.start()
+    for name in {"order": [order, "e1"], "execution": ["e1", order]}.get(first, []):
+        rig.fake.hidden.discard(name)
+        rig.tick(2)
+        rig.later(360_000)
+        rig.tick()
+    rig.fake.hidden.clear()
+    rig.fake.position_list = good
+    rig.tick(2)
+    assert rig.held()[0] == D("0.6") or not rig.fake.position  # booked, or already sold again
+    rig.tick(35)
+    rig.quiet()
+    orders = rig.fake.bodies(CREATE)
+    assert [o["orderLinkId"] for o in orders].count(order) == 1  # never sent again
+    if stop == "accepted" and first == "both" and not restart:
+        assert len(orders) == 1 and rig.fake.stops[X]["triggerPrice"]
+    if stop == "accepted" and first == "both" and restart:  # bare for minutes: closed at once
+        assert not rig.fake.position and orders[-1]["reduceOnly"] is True
+    if stop == "refused":
+        assert not rig.fake.position and orders[-1]["reduceOnly"] is True
+    assert not rig.runner.link.sent and not rig.runner.link.apart
+    assert since(rig) >= rig.runner.link.known - run.OVERLAP - 2000  # back to the usual
+
+
+def test_r2_c_a_stop_that_is_listed_late_is_found_too(rig):
+    entered(rig)
+    rig.fake.fire(X)
+    rig.fake.hidden.add(rig.fake.fills[-1]["execId"])
+    rig.tick()
+    rig.later(360_000)
+    rig.tick(2)
+    rig.start()
+    rig.later(360_000)
+    rig.tick()
+    assert rig.held()[0] > 0 and rig.desk.trouble
+    rig.fake.hidden.clear()
+    rig.tick(2)
+    rig.quiet()
+    assert rig.held() == (0, 0) and len(rig.desk.journal.stops()) == 1
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_r2_c_an_order_called_absent_is_still_watched_for(rig, restart):
+    order = hidden_order(rig)
+    rig.fake.hidden.add("e1")
+    good = rig.fake.position_list
+    rig.fake.position_list = lambda p: {"list": []}
+    rig.store.wish(f"absent {order.id}", 0)
+    rig.tick()
+    assert order.final == 0 and list(rig.runner.link.absent) == [order.id]
+    rig.later(720_000)
+    rig.tick()
+    if restart:
+        rig.start()
+    rig.fake.hidden.clear()
+    rig.fake.position_list = good
+    rig.tick(4)
+    assert rig.held()[0] == D("0.6") and not rig.desk.pending()
+    assert not rig.runner.link.absent and not rig.runner.link.sent
+
+
+def test_r2_c_an_old_open_order_does_not_make_a_gap(rig):
+    """Only what the ordinary look would miss is a gap; older than a week cannot be read."""
+    rig.fake.faults[CREATE] = ["lost"]
+    rig.goal(r={X: 0.5})
+    rig.tick()
+    for _ in range(9):
+        rig.later(live.DAY)
+        rig.fake.move(D(0))
+        rig.runner.link.known = rig.fake.now() - 60_000  # it was running all the time
+        rig.tick(2)
+    assert rig.desk.pending()[0].lost and not any("have a gap" in a for a in rig.alerts())
+    assert rig.runner.link.known > rig.fake.now() - 60_000
 
 
 def test_p2_7_one_contract_does_not_wait_for_another(rig):

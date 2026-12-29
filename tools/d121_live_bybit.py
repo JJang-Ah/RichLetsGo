@@ -116,7 +116,10 @@ class Look:
     settlements: tuple[ledger.Funding, ...]
     moved: Mapping[str, Decimal]  # deposits and withdrawals by their number
     isolated: bool
-    whole: bool  # everything since the asked moment was still kept there
+    first: int  # executions and the log were read from here on
+
+
+Schedule = tuple[int, int, int]  # when it was seen, the next settlement, ms between two of them
 
 
 class Line:
@@ -145,6 +148,7 @@ class Exchange:
     def __post_init__(self) -> None:
         self.line = Line(self.rest.transport)
         self.rest.transport = self.line
+        self.schedules: dict[str, Schedule] = {}  # seen beside the last quotes
 
     def now(self) -> int:
         return to_ms(self.rest.clock.now()) + self.rest.clock_offset_ms
@@ -243,9 +247,7 @@ class Exchange:
             after = await self._holdings()
             if after.same(before):
                 isolated = info["result"].get("marginMode") == "ISOLATED_MARGIN"
-                return Look(
-                    at, after, stops, fills, stopped, settlements, moved, isolated, first == since
-                )
+                return Look(at, after, stops, fills, stopped, settlements, moved, isolated, first)
             before = after
         raise Unclear("the account kept changing while it was read")
 
@@ -389,9 +391,16 @@ class Exchange:
             at, now = int(reply["time"]), self.now()
             if row["symbol"] != symbol or at - now > CLOCK_LIMIT:
                 return None
-            return live.Quote(number(row["lastPrice"]), number(row["markPrice"]), min(at, now))
+            quote = live.Quote(number(row["lastPrice"]), number(row["markPrice"]), min(at, now))
         except (Unclear, *BROKEN):
             return None
+        try:
+            plan = schedule_of(row, at)
+        except BROKEN:
+            return quote  # the price is good all the same
+        if plan is not None:
+            self.schedules[symbol] = plan
+        return quote
 
     async def rate(self, symbol: str, at: int) -> tuple[Decimal, Decimal] | None:
         """The published settlement of this exact moment and its mark price; None without one."""
@@ -415,18 +424,18 @@ class Exchange:
         except BROKEN as problem:
             raise Unclear(f"{symbol} settlement: {problem}") from None
 
-    async def due(self, symbol: str, at: int) -> bool | None:
-        """Whether this moment was a settlement of the contract. None: the exchange cannot say."""
+    async def schedule(self, symbol: str) -> Schedule | None:
+        """The settlements as they are planned now. None: an answer that names no plan."""
+        reply = await self._ask(
+            "/v5/market/tickers", {"category": "linear", "symbol": symbol}, public=True
+        )
         try:
-            asked = {"category": "linear", "symbol": symbol}
-            (row,) = (await self._ask("/v5/market/tickers", asked, public=True))["result"]["list"]
-            coming = int(row["nextFundingTime"])
-            before = coming - int(row["fundingIntervalHour"]) * live.HOUR
-            if row["symbol"] != symbol or not before < coming:
-                return None
-        except (Unclear, *BROKEN):
-            return None
-        return before == at if before <= at < coming else None
+            (row,) = reply["result"]["list"]
+            if row["symbol"] != symbol:
+                raise ValueError("another contract")
+            return schedule_of(row, int(reply["time"]))
+        except BROKEN as problem:
+            raise Unclear(f"{symbol} schedule: {problem}") from None
 
     # what changes something: sent once, whatever comes back
 
@@ -548,6 +557,16 @@ def fill_of(row: Mapping[str, Any]) -> ledger.Fill:
         number(row["execPrice"]),
         number(row["execFee"]),
     )
+
+
+def schedule_of(row: Mapping[str, Any], seen: int) -> Schedule | None:
+    coming, every = row.get("nextFundingTime"), row.get("fundingIntervalHour")
+    if coming in (None, "", "0") or every in (None, "", "0"):
+        return None
+    plan = seen, int(coming), int(every) * live.HOUR
+    if min(plan) <= 0:
+        raise ValueError("no possible time of a settlement")
+    return plan
 
 
 def settlement_of(row: Mapping[str, Any]) -> ledger.Funding:
