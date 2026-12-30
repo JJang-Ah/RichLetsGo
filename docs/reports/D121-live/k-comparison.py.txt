@@ -1,0 +1,71 @@
+"""Offline analysis appendix. Run from the review checkout root with Python 3.14."""
+import socket
+import sys
+import csv
+import dataclasses
+from pathlib import Path
+from decimal import Decimal as D
+
+def blocked(*args, **kwargs):
+    raise AssertionError("offline")
+
+socket.socket.connect = blocked
+sys.path.insert(0, str(Path("tests").resolve()))
+from test_d121_live import World, X, Y, weight, live, HOUR
+
+with Path("docs/reports/D121-small/weekly.csv").open(encoding="utf8") as fp:
+    v = [D(r["250"]) for r in csv.DictReader(fp)]
+
+def dd(seq):
+    peak, low = seq[0], D(0)
+    for x in seq:
+        peak = max(x, peak)
+        low = max(low, 1 - x / peak)
+    return low
+
+windows = [v[i:i+27] for i in range(len(v)-26)]
+changes = sorted(250 * (q[-1] / q[0] - 1) for q in windows)
+assert len(changes) == 229
+print("26w loss count, min/p10/p50/p90/max, weekly MDD%", sum(x < 0 for x in changes),
+      [str(round(changes[i], 2)) for i in (0,22,114,206,228)], round(dd(v)*100, 4))
+print("26w MDD >=10/15/20%", [sum(dd(q)*100 >= n for q in windows) for n in (10,15,20)])
+
+profiles = [
+    ("A","1",".10",".03",".15"), ("B","1.1",".15",".04",".20"),
+    ("B+","1.25",".15",".04",".20"), ("C","1.50",".20",".05",".20")
+]
+def simulate(profile, size, path, leverage=2, mmr="0.01", action="clean"):
+    name, cap, sl, day, fall = profile
+    w = World(fee="0.001", exposure=D(cap), leverage=D(leverage), distance=D(sl),
+              daily=D(day), fall=D(fall), on_fall=action, outage=3,
+              shares={"R":D(".5"),"D":D(".5")}, rest=live.Rest(2,24*HOUR,24*HOUR))
+    w.contract = dataclasses.replace(w.contract, leverage=(D(leverage),)*2, mmr=D(mmr))
+    w.goal(r={X:weight(1.8)}, d={Y:weight(size)})
+    w.run()
+    gross = sum((abs(q)*100 for q in w.position.values()), D(0))
+    history = [D(250), w.desk.equity]
+    for px, py in path:
+        w.price[X], w.price[Y] = D(px), D(py)
+        for s, stop in list(w.stops.items()):
+            if w.price[s] <= stop.price:
+                w.trade(stop.id, s, stop.quantity)
+        w.run()
+        history.append(w.desk.equity)
+    assert not w.desk.trouble
+    return (gross, w.desk.equity-250, round(100*dd(history),3),
+            int("account" in w.state.daily), int(w.state.fallen))
+
+print("profile D_qty path gross pnl drawdown_pct daily fall")
+for profile in profiles:
+    for size in (.9,1.2):
+        for path in [(110,), (96,108), (88,108), (83,108), (75,108), (90,85,80,75)]:
+            print(profile[0], size, "/".join(map(str,path)),
+                  *simulate(profile,size,[(p,p) for p in path]))
+        print(profile[0], size, "Y+10%", *simulate(profile,size,[(100,110)]))
+for mmr in ("0.01","0.05"):
+    print("B 270 request MMR", mmr, "gross for 1-5x",
+          [str(simulate(profiles[1],.9,[(100,100)],lev,mmr)[0]) for lev in range(1,6)])
+for end in (80,110):
+    for action in ("clean","keep"):
+        print("B peak 115/90", end, action,
+              *simulate(profiles[1],.9,[(p,p) for p in (115,90,end)],action=action))
