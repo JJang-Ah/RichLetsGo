@@ -130,6 +130,7 @@ class Facts:
     unsure: frozenset[str] = frozenset()  # a stop change without an answer
     settled: bool = True  # False: what the two books owe each other is not known yet
     heard: bool = True  # False: the user's commands cannot be read or kept
+    compared: bool = True  # False: the open orders cannot be read, so one may not be ours
 
 
 # --- what comes out -------------------------------------------------------------------------
@@ -549,6 +550,27 @@ class Desk:
         held = position.quantity if position else ZERO
         return self.facts.answered and self.books.position(symbol) == held
 
+    def money(
+        self,
+        positions: Mapping[str, pieces.Position],
+        wallet: Decimal,
+        deposits: Decimal,
+        unrealised: Decimal,
+    ) -> list[str]:
+        """Where the account's money differs from the books. The quantities have to be equal."""
+        out, limit = [], self.limits.tolerance
+        averages = {s: p.average for s, p in positions.items() if p.quantity}
+        moved = wallet - self.state.base_wallet - deposits
+        if abs(self.books.wallet(averages) - self.journal.capital - moved) > limit:
+            out.append("the books and the wallet differ")
+        # One price per symbol; where the strategies cancel out, any price gives the same sum.
+        marks = {s: ledger.ZERO for s in self.books.symbols()}
+        marks |= {s: p.mark for s, p in positions.items()}
+        equity = self.books.equity(marks) - self.journal.capital
+        if abs(equity - moved - unrealised) > limit:
+            out.append("the books and the account's equity differ")
+        return out
+
     def _compare(self) -> list[str]:
         """L25-2. While an order is open its fills may still be on their way."""
         facts, state, out = self.facts, self.state, list(self.books.problems)
@@ -561,18 +583,7 @@ class Desk:
             if symbol not in busy and not self._matches(symbol):
                 out.append(f"{symbol}{DIFFERENT}")
         if not out and not busy:
-            averages = {s: p.average for s, p in facts.positions.items() if p.quantity}
-            moved = facts.wallet - state.base_wallet - facts.deposits
-            if abs(self.books.wallet(averages) - self.journal.capital - moved) > (
-                self.limits.tolerance
-            ):
-                out.append("the books and the wallet differ")
-            # One price per symbol; where the strategies cancel out, any price gives the same sum.
-            marks = {s: ledger.ZERO for s in self.books.symbols()}
-            marks |= {s: p.mark for s, p in facts.positions.items()}
-            equity = self.books.equity(marks) - self.journal.capital
-            if abs(equity - moved - facts.unrealised) > self.limits.tolerance:
-                out.append("the books and the account's equity differ")
+            out += self.money(facts.positions, facts.wallet, facts.deposits, facts.unrealised)
         for text in out:
             self._warn(text, text, True)
         return out
@@ -789,7 +800,7 @@ class Desk:
             if contract and contract.ends is not None and self.now >= contract.ends - HOUR:
                 self.clean([symbol], "delisting")
         if state.fallen and self.limits.on_fall == "clean":
-            self._clear("drawdown")
+            self.clear("drawdown")
         if isinstance(self.signal, targets.Missing):
             self._outage(self.missed())
         if state.clearing:  # also what a late fill has brought since the last look
@@ -808,7 +819,7 @@ class Desk:
         events = self.journal.events.values()
         return bool(self.books.symbols() or self.pending() or any(e.closed is None for e in events))
 
-    def _clear(self, reason: str) -> None:
+    def clear(self, reason: str) -> None:
         """Bring the whole account to nothing. It ends only when nothing can come any more."""
         if self._unsettled() and not self.state.clearing:
             self.state.clearing, self.state.clean_reason = True, reason
@@ -816,7 +827,7 @@ class Desk:
     def _outage(self, hours: int) -> None:
         """K10, once this many windows in a row have closed without targets."""
         if self.limits.outage is not None and hours >= self.limits.outage:
-            self._clear("outage")
+            self.clear("outage")
 
     def missed(self) -> int:
         """Hours in a row without targets. The current one counts once its window has passed."""
@@ -884,6 +895,7 @@ class Desk:
             "the available margin is unknown": self._available() is None,
             "a settlement is not known": not self.facts.settled,
             "the user's commands cannot be read": not self.facts.heard,
+            "the open orders cannot be compared": not self.facts.compared,
             "no targets": isinstance(self.signal, targets.Missing),
             UNEQUAL: bool(self.trouble),
             "an order has no answer": any(o.lost for o in state.orders.values()),

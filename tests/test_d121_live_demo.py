@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
+from uuid import uuid4
 
 import pytest
 
@@ -20,6 +21,7 @@ try:
     import d121_feed as feeds
     import d121_live as live
     import d121_live_bybit as bybit
+    import d121_live_guard as guard
     import d121_live_run as run
     import d121_live_targets as targets
     import d121_rules as rules
@@ -38,6 +40,15 @@ HOUR = live.HOUR
 CREATE, STOP = "/v5/order/create", "/v5/position/trading-stop"
 
 
+OPEN_FILE = run.Store.__init__
+
+
+def quick(self, *args, **more):
+    """The real file, without waiting for the disk: that only matters when the power fails."""
+    OPEN_FILE(self, *args, **more)
+    self.db.execute("pragma synchronous=off")
+
+
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
     real = socket.socket.connect
@@ -48,7 +59,9 @@ def offline(monkeypatch):
         raise AssertionError("this test must not open a connection")
 
     monkeypatch.setattr(socket.socket, "connect", refuse)
+    monkeypatch.setattr(run.Store, "__init__", quick)
     monkeypatch.setattr(run, "windows_backend", lambda: pytest.fail("no credential is read"))
+    monkeypatch.setattr(guard, "LOCK", f"RichLetsGo-test-{uuid4()}")  # never the real one
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -80,6 +93,7 @@ class Fake:
         self.position, self.average = {}, {}
         self.wallet, self.fee = D(250), D("0.001")
         self.orders, self.stops, self.fills, self.log = {}, {}, [], []
+        self.outside = {}  # open orders that somebody else has made
         self.fraction, self.seq, self.count = D(1), 0, 0
         self.asked, self.hidden = [], set()
         self.faults, self.hooks = {}, {}
@@ -87,6 +101,7 @@ class Fake:
         self.status, self.ends, self.rates = "Trading", 0, {}
         self.rights, self.next = {}, {}
         self.attach, self.watcher = True, None
+        self.key, self.secret, self.signed = "key", "secret", []
 
     # transport
 
@@ -101,8 +116,9 @@ class Fake:
         assert public == parts.path.startswith("/v5/market/")
         if not public:
             stamp = headers["X-BAPI-TIMESTAMP"]
-            signed = stamp + "key" + headers["X-BAPI-RECV-WINDOW"] + (body or parts.query)
-            assert headers["X-BAPI-SIGN"] == signature("secret", signed)
+            signed = stamp + self.key + headers["X-BAPI-RECV-WINDOW"] + (body or parts.query)
+            assert headers["X-BAPI-SIGN"] == signature(self.secret, signed)
+            self.signed.append(headers["X-BAPI-SIGN"])
         fault = self.faults.get(parts.path)
         if isinstance(fault, list):
             fault = fault.pop(0) if fault else None
@@ -208,7 +224,8 @@ class Fake:
 
     def user_query_api(self, _):
         rights = {"ContractTrade": ["Order", "Position"], "Wallet": self.wallet_rights}
-        return {"userID": self.uid, "readOnly": self.read_only, "permissions": rights | self.rights}
+        who = {"userID": self.uid, "readOnly": self.read_only, "apiKey": self.key}
+        return who | {"permissions": rights | self.rights}
 
     def account_info(self, _):
         return {"marginMode": self.mode}
@@ -297,7 +314,8 @@ class Fake:
 
     def order_realtime(self, p):
         if "settleCoin" in p:
-            return self.page(p, list(self.stops.values()))
+            others = [] if p.get("orderFilter") == "StopOrder" else list(self.outside.values())
+            return self.page(p, list(self.stops.values()) + others)
         return {"list": []}  # what is over is not kept here after a restart of the exchange
 
     def order_history(self, p):
@@ -378,13 +396,14 @@ class Rig:
         self.exchange = self.reach()
         wait(run.begin(self.config, self.store, self.exchange))
         run.activate(self.config, self.store, self.config.fingerprint()[:12])
-        self.wanted = targets.Missing("nothing yet")
+        self.wanted, self.others = targets.Missing("nothing yet"), lambda: ""
         self.to(MONDAY, 30 * 60_000)
         self.start()
         self.to(MONDAY + 1, 30_000)
 
     def reach(self):
-        secret = ApiCredential(Secret("key"), Secret("secret"), self.clock.now())
+        key, secret = Secret(self.fake.key), Secret(self.fake.secret)
+        secret = ApiCredential(key, secret, self.clock.now())
 
         async def sleep(_):
             raise AssertionError("nothing is repeated by the transport")
@@ -404,7 +423,7 @@ class Rig:
         watcher.up = True
         self.fake.watcher = watcher
         self.runner = run.Runner(
-            self.config, self.store, self.exchange, watcher, lambda _: self.wanted
+            self.config, self.store, self.exchange, watcher, lambda _: self.wanted, self.others
         )
 
     def to(self, hour, more=0):
@@ -488,7 +507,7 @@ def test_there_is_no_way_to_another_address():
     for change in (dict(rest_url="https://api.bybit.com"), dict(rest_url="https://x.test")):
         with pytest.raises(ValueError):
             RestClient(dataclasses.replace(good, **change), None, None, None, None)
-    assert bybit.ENV == "d" and bybit.KEY == "richletsgo/bybit-d121-demo"
+    assert bybit.ENV == "d" and bybit.KEY == "richletsgo/bybit-demo"
 
 
 def test_the_books_follow_fees_funding_and_deposits(rig):
@@ -731,7 +750,7 @@ def test_nothing_grows_without_a_stop_and_an_equal_stop_is_fine(rig):
     assert wait(rig.exchange.send(bare)) == bybit.REFUSED
     assert len(rig.fake.paths()) == count
     same = live.SetStop(X, D(rig.fake.stops[X]["triggerPrice"]))
-    assert wait(rig.exchange.set_stop(same)) == bybit.SENT
+    assert wait(rig.exchange.set_stop(same)) == bybit.SAME
 
 
 def test_an_order_that_was_planned_but_never_left_is_over_after_a_restart(rig):
@@ -1410,7 +1429,8 @@ def test_a_failed_look_does_not_end_the_program(rig, monkeypatch):
     monkeypatch.setattr(rig.runner, "tick", tick)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(run.watch(rig.runner))
-    assert rig.alerts() == ["a look failed: RuntimeError"] * 2
+    (text,) = set(rig.alerts())
+    assert len(rig.alerts()) == 2 and text.startswith("a look failed: RuntimeError at ")
 
 
 def test_the_stream_only_wakes_the_desk(rig):
@@ -1939,9 +1959,9 @@ def test_p2_6_a_stop_cannot_make_the_position_larger(rig):
 def test_p2_6_only_what_came_before_a_fill_explains_it(rig):
     entered(rig)
     (fill,) = rig.desk.journal.fills.values()
-    assert rig.runner._asked_before(fill) == (0, set())
+    assert rig.runner._asked(X, fill.seq) == (0, set())
     later = dataclasses.replace(fill, seq=fill.seq + 1)
-    assert rig.runner._asked_before(later) == (fill.quantity, {D(80)})
+    assert rig.runner._asked(X, later.seq) == (fill.quantity, {D(80)})
 
 
 @pytest.mark.parametrize("answer, ours", [(None, True), ("dropped", True), (10001, False)])
@@ -2617,3 +2637,63 @@ def test_p3_the_shared_loop_is_closed_at_the_end():
         [sys.executable, "-c", *words], capture_output=True, text=True, timeout=60
     )
     assert done.returncode == 0 and "1 passed" in done.stdout and "closed: True" in done.stdout
+
+
+def test_the_real_file_waits_for_the_disk(tmp_path, monkeypatch):
+    monkeypatch.setattr(run.Store, "__init__", OPEN_FILE)
+    store = run.Store(tmp_path / "desk.sqlite", str(UID))
+    assert store.db.execute("pragma synchronous").fetchone() == (2,)  # FULL
+
+
+# --- open orders of somebody else -----------------------------------------------------------
+
+
+def test_a_foreign_open_order_pauses_until_the_user_ends_it(rig):
+    entered(rig)
+    count = len(rig.fake.bodies(CREATE))
+    rig.fake.outside["z"] = dict(orderId="z", symbol=Y, qty="1", side="Buy", orderStatus="New")
+    rig.next(d={X: 0.7})
+    rig.tick(4)
+    assert len(rig.fake.bodies(CREATE)) == count and rig.desk.state.paused
+    assert any("open order is not ours" in t for t in rig.alerts())
+    rig.store.wish("unpause", 0)
+    rig.tick(2)
+    assert rig.desk.state.paused and "z" in rig.fake.outside  # it is still there, untouched
+    del rig.fake.outside["z"]
+    rig.tick(2)
+    assert rig.desk.state.paused  # that alone ends nothing
+    rig.store.wish("unpause", 0)
+    rig.next(d={X: 0.7})
+    rig.tick(4)
+    assert len(rig.fake.bodies(CREATE)) > count
+
+
+@pytest.mark.parametrize("change", [{}, dict(triggerPrice="79"), dict(tpslMode="Partial")])
+def test_our_stop_is_known_before_its_execution_is_listed(rig, change):
+    """The stop of a new order can be shown while the execution behind it is not."""
+    rig.goal(d={X: 0.5})
+    rig.fake.hidden.update(f"e{n}" for n in range(9))
+    rig.tick()
+    assert rig.fake.position and not rig.desk.journal.fills
+    rig.fake.stops[X] |= change
+    rig.tick()
+    assert bool(rig.runner.foreign) is bool(change) and rig.desk.state.paused is bool(change)
+
+
+def test_open_orders_that_cannot_be_compared_hold_back_new_risk(rig):
+    real = rig.fake.order_realtime
+    rig.fake.order_realtime = lambda p: real(p) if "orderFilter" in p else {"list": [{}]}
+    rig.goal(d={X: 0.5})
+    rig.tick(3)
+    assert not rig.fake.bodies(CREATE) and not rig.desk.state.paused
+    rig.fake.order_realtime = real
+    rig.tick(3)
+    assert rig.fake.bodies(CREATE)
+
+
+def test_a_known_stop_that_was_moved_is_no_foreign_order(rig):
+    entered(rig)
+    rig.tick()
+    rig.fake.stops[X]["triggerPrice"] = "85"
+    rig.tick()
+    assert not rig.runner.foreign and not rig.desk.state.paused

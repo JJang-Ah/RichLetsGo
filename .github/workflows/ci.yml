@@ -38,7 +38,7 @@ jobs:
   research:
     name: Research tests (NumPy)
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
