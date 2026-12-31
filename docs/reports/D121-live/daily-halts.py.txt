@@ -1,0 +1,247 @@
+"""Offline analysis only. From review checkout root: python ...py.txt --data <research folder>."""
+
+import argparse
+import json
+import socket
+import sys
+from collections import Counter
+from decimal import Decimal as D
+from itertools import groupby
+from pathlib import Path
+
+
+def offline(*args, **kwargs):
+    raise RuntimeError("offline")
+
+
+socket.socket.connect = offline
+sys.path.insert(0, str(Path("tools").resolve()))
+try:
+    import d121_live_books as ledger
+    import d121_live_orders as pieces
+    import d121_replay as study
+    import d121_rules as rules
+    import d121_small as small
+    import d121_small_replay as replay
+finally:
+    sys.path.pop(0)
+
+ZERO = D(0)
+START = study.FIRST + 1
+ORDER = (pieces.SAFE, pieces.EXIT_UP, pieces.ADD_DOWN, pieces.ADD)
+
+
+def metrics(days):
+    seq = sorted(days)
+    runs = [len(list(g)) for _, g in groupby(enumerate(seq), lambda p: p[1] - p[0])]
+    return dict(days=len(days), runs=len(runs), longest=max(runs, default=0))
+
+
+def measure(mode, use_cap, adverse=False):
+    account = small.SmallAccount.start(D(250), START)
+    exchange = small.Exchange(specs)
+    qty = {s: {} for s in ("R", "D", "all")}
+    avg = {s: {} for s in qty}
+    days, repeats = ({s: set() for s in qty} for _ in range(2))
+    hit, skipped, safe, risk, cap, why = [], [], 0, 0, 0, Counter()
+    locked = set()
+    risk_fills = []
+    daily_log = []
+    for hour in range(START, study.END):
+        day = hour // 24
+        if hour > START:
+            for symbol in account.settle(history, hour):
+                exchange.move(symbol, ZERO)
+                for s in qty:
+                    qty[s].pop(symbol, None)
+                    avg[s].pop(symbol, None)
+        if not mode:
+            assert float(account.equity) / 250 == baseline["values"][hour - START], hour
+        prices = {
+            sym: small.exact(rules.valid_bar(history, sym, hour)[0])
+            for book in account.books.values()
+            for sym in book.quantity
+        }
+        if hour == START or hour % 24 == 0:
+            locked.clear()
+            base = {}
+            for s in qty:
+                eq = account.equity if s == "all" else account.books[s].equity
+                base[s] = eq - sum(q * (prices[k] - avg[s][k]) for k, q in qty[s].items())
+
+        def check(midnight=False, stressed=False, *, hour=hour, prices=prices, day=day, base=base):
+            for s in qty:
+                eq = account.equity if s == "all" else account.books[s].equity
+                if stressed:
+                    for k, q in qty[s].items():
+                        bar = rules.valid_bar(history, k, hour)
+                        eq += q * (small.exact(bar[2 if q > 0 else 1]) - prices[k])
+                if base[s] - eq >= (10 if s == "all" else 5):
+                    if s not in locked:
+                        daily_log.append([s, hour])
+                    days[s].add(day)
+                    locked.add(s)
+                    if midnight and day - 1 in days[s]:
+                        repeats[s].add(day)
+
+        check(hour % 24 == 0)
+        week = weekly.get(hour)
+        if week:
+            factor = week["factor"]
+        wanted = {"R": week["weights"] if week else None, "D": confidence(hour, factor)}
+        orders, _ = account.wanted(history, specs, wanted)
+        todo = sorted(orders, key=lambda o: (o.strategy == "D", o.symbol))
+        while todo:
+
+            def first(o):
+                own = qty[o.strategy].get(o.symbol, ZERO)
+                net = qty["all"].get(o.symbol, ZERO)
+                part = pieces.split(own, net, o.quantity)[0]
+                return pieces.classify(own, net, part), part
+
+            o = min(todo, key=lambda o: ORDER.index(first(o)[0]))
+            kind, q = first(o)
+            s, k, p = o.strategy, o.symbol, o.price
+            spec = specs[k]
+            new = kind != pieces.SAFE
+            if abs(q) < spec.minimum or (new and abs(q) * p < spec.notional):
+                todo.remove(o)
+                continue
+            prices[k] = p
+            if new and use_cap:
+                gross = pieces.gross([qty["R"], qty["D"]], prices, [(int(s == "D"), k, q)])
+                if kind == pieces.EXIT_UP:
+                    gross -= abs(q) * p
+                if gross > D("1.10") * account.equity:
+                    cap += 1
+                    todo.remove(o)
+                    continue
+            if new:
+                risk += 1
+                a, b = "all" in locked, s in locked
+                if a or b:
+                    hit.append((hour, s, k, a, b))
+                if (mode & 1 and a) or (mode & 2 and b):
+                    skipped.append((hour, s, k, a, b))
+                    why["both" if a and b else "account" if a else s] += 1
+                    todo.remove(o)
+                    continue
+            else:
+                safe += 1
+            order = small.Order(
+                o.id + "-" + str(len(account.orders)),
+                s,
+                k,
+                q,
+                p,
+                o.kind,
+                reduce_only=pieces.reduce_only(kind),
+            )
+            account.orders[order.id] = order
+            rate = rules.cost_rate(history.daily_turnover(k, hour), 1)
+            done = exchange.send(order)
+            assert done == q
+            if new:
+                risk_fills.append([hour, s, k])
+            account.fill(order.id, "1", q, rate)
+            for owner in (s, "all"):
+                ledger.move(qty[owner], avg[owner], k, qty[owner].get(k, ZERO), q, p)
+            assert qty[s] == account.books[s].quantity and qty["all"] == account.net()
+            account.reconcile(exchange.position)
+            check()
+            o.quantity -= q
+            if not o.quantity:
+                todo.remove(o)
+        if adverse:
+            check(stressed=True)
+    assert len(risk_fills) == risk - len(skipped)
+    if mode == 0:
+        assert not skipped
+    if mode == 3:
+        assert skipped == hit
+    actual = [
+        (s, h) for s, h in daily_log if (s == "all" and mode & 1) or (s != "all" and mode & 2)
+    ]
+    active_days = {h // 24 for s, h in actual}
+    assert all(h // 24 in active_days for h, *_ in skipped)
+    bykey = {}
+    for h, s, k, _a, _b in skipped:
+        bykey.setdefault((s, k), set()).add(h)
+    runs = [metrics(hours) for hours in bykey.values()]
+    longest = max([m["longest"] for m in runs], default=0)
+    blocked_days = Counter(study.stamp(h)[:10] for h, *_ in skipped)
+    byyear = Counter(study.stamp(h)[:4] for h, *_ in skipped)
+
+    def count(rows):
+        return dict(
+            orders=len(rows),
+            R=sum(s == "R" for h, s, k, a, b in rows),
+            D=sum(s == "D" for h, s, k, a, b in rows),
+            hours=len({r[0] for r in rows}),
+            weeks=len({(r[0] - START) // 168 for r in rows}),
+            **metrics({r[0] // 24 for r in rows}),
+        )
+
+    return dict(
+        mode=mode,
+        cap=use_cap,
+        adverse=adverse,
+        active=metrics(active_days),
+        annual=dict(byyear),
+        peak_days=blocked_days.most_common(3),
+        sent_by_strategy=dict(Counter(s for h, s, k in risk_fills)),
+        longest_hours=longest,
+        sequences=sum(m["runs"] for m in runs),
+        cap_rejected=cap,
+        risk_candidates=risk,
+        risk_sent=risk - len(skipped),
+        safe=safe,
+        crossing={k: dict(**metrics(ds), midnight=len(repeats[k])) for k, ds in days.items()},
+        blocked=count(skipped),
+        intersection=dict(why),
+        shadow={
+            key: count([x for x in hit if test(x)])
+            for key, test in {
+                "K4": lambda x: x[3],
+                "K11": lambda x: x[4],
+                "both": lambda x: x[3] and x[4],
+                "union": lambda x: True,
+            }.items()
+        }
+        if not mode
+        else None,
+    )
+
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--data", type=Path, required=True)
+data = parser.parse_args().data
+study.check_inputs(data)
+reports = study.ROOT / "docs/reports"
+symbols = (reports / "D121-exploration/symbols.txt").read_text(encoding="utf-8").split()
+history = study.load_history(data, symbols, reports / "D98-pool.json")
+weeks = [study.decide(history, h, []) for h in range(study.FIRST, study.END - 1, study.WEEK)]
+weekly = {w["hour"] + 1: w for w in weeks}
+assert len(weekly) == 254 and study.END - START == 254 * 168
+traded = sorted({s for w in weeks for s in w["weights"]} | set(study.rec.COINS))
+study.load_traded(history, data, traded)
+base = study.confidence_base(
+    study.rec.load_history(data / "d120-history.npz"), study.stamp(study.FIRST)[:10]
+)
+shift = (study.ORIGIN - study.ms(str(study.rec.ORIGIN))) // study.HOUR_MS
+specs = small.load_specs(reports / "D121-small/specs.csv")
+
+
+def confidence(hour, factor):
+    return study.delayed(base, shift, hour, factor)
+
+
+ref = json.loads((reports / "D121-small/result.json").read_text(encoding="utf-8"))["자본별"]["250"]
+baseline = replay.run(history, weeks, study.END, confidence, 250, specs)
+if baseline["report"] != ref or not __debug__:
+    raise SystemExit("reference mismatch or assertions disabled")
+print("reference OK", flush=True)
+for use_cap in (True, False):
+    for mode in range(4):
+        print(json.dumps(measure(mode, use_cap), sort_keys=True), flush=True)
+print(json.dumps(measure(3, True, True), sort_keys=True))
