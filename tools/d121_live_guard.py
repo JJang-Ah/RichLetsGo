@@ -16,8 +16,15 @@ import winreg
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
+
+from richletsgo.domain import Qty, parse_order_link_id
+from richletsgo.portfolio.models import StrategyBook
+from richletsgo.storage.codec import decode, milliseconds
+from richletsgo.storage.contracts import FillRecord
+from richletsgo.storage.schema import VERSION
 
 # Fixed here: neither a folder, a worktree nor a setting can lead to a second lock.
 LOCK = "Global\\RichLetsGo-bybit-demo-account"
@@ -27,7 +34,41 @@ PROGRAMS = ("richletsgo.app", "richletsgo_watchdog")
 LOOK = 10_000  # ms between two looks at the services
 STOPPED, DISABLED = 1, "disabled"
 STARTS = {2: "automatic", 3: "manual", 4: DISABLED}
-OPEN_WORK = ("orders", "positions", "close_intents", "recovery_active")
+# A row here is enough to stop, even an old one: the demo Trader has never sent an order. In the
+# second group it counts while the Trader marks it as open.
+ANY_ROW = (
+    "portfolio_actions",
+    "protection_recoveries",
+    "protective_operations",
+    "unallocated_funding",
+)
+OPEN_ROW = ("orders", "close_intents", "episodes")
+# What the Trader writes down in normal running and never clears. Everything else in its recovery
+# records, known or not, belongs to an order, a stop or a repair and is not passed over.
+HISTORY = frozenset(
+    {
+        "boundary_checkpoint",
+        "boundary_input",
+        "boundary_output",
+        "command_identity",
+        "config_version",
+        "daily_strategy_baseline",
+        "equity_tracker",
+        "live_trade_ledger",
+        "notification",
+        "pause_revision",
+        "pauses",
+        "position_delta",
+        "position_snapshot",
+        "reconciliation",
+        "resume_record",
+        "strategy_state",
+        "telegram_batch",
+        "telegram_cursor",
+        "trader",
+    }
+)
+ENDED = ("completed", "rejected", "interrupted")  # a command that the Trader no longer works on
 ALREADY_EXISTS = 183
 
 
@@ -150,22 +191,109 @@ def command_lines() -> list[str]:
     return lines
 
 
-def left_open(database: Path) -> str:
-    """What the stopped Trader has not finished, from its own file. The file is only read."""
+@dataclass(frozen=True)
+class Outside:
+    """One fill that was never the Trader's own, as it was noted before the handover."""
+
+    execution: str
+    order: str
+    symbol: str
+    quantity: Decimal  # signed
+    price: Decimal
+    at: int  # ms
+
+
+@dataclass(frozen=True)
+class Trader:
+    """What its file has to say about itself. Kept only in the local configuration."""
+
+    account: str  # the label in the file, not the exchange's number
+    fills: frozenset[Outside]
+
+
+def left_open(database: Path, journal: Path, expected: Trader) -> str:
+    """Why the stopped Trader is not finished, from its own files. They are only read.
+
+    The answer names kinds and numbers, never an order or a fill. Empty means: nothing is open and
+    the fills without an owner are exactly the expected ones.
+    """
     try:
         with closing(
             sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True, timeout=1)
         ) as db:
-            counts = {
-                t: db.execute(f"select count(*) from {t} where active = 1").fetchone()[0]
-                for t in OPEN_WORK
-            }
-            counts["protective_operations"] = db.execute(
-                "select count(*) from protective_operations"
-            ).fetchone()[0]
+            db.execute("begin")  # one moment for all questions
+            found = _unfinished(db, expected)
     except sqlite3.Error:
         return "the Trader's file cannot be read"
-    return ", ".join(f"{n} {t}" for t, n in counts.items() if n)
+    except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
+        return "the Trader's file cannot be understood"
+    try:
+        # Written when the database could not be: a request may be known only there.
+        names = [p for p in journal.iterdir() if p.is_file()]
+        if any(p.stat().st_size or not p.name.startswith("journal-") for p in names):
+            found.append("records in the protection journal")
+    except OSError:
+        found.append("the protection journal cannot be read")
+    return ", ".join(found)
+
+
+def _unfinished(db: sqlite3.Connection, expected: Trader) -> list[str]:
+    def count(table: str, where: str = "") -> int:
+        return int(db.execute(f"select count(*) from {table} {where}").fetchone()[0])
+
+    about = dict(db.execute("select key, value from meta"))
+    versions = db.execute("select max(version) from schema_version").fetchone()
+    if versions != (VERSION,):
+        return ["another version of the Trader's file"]
+    if about.get("environment") != "demo" or about.get("account_id") != expected.account:
+        return ["the file of another account"]
+    counts = {t: count(t) for t in ANY_ROW} | {t: count(t, "where active = 1") for t in OPEN_ROW}
+    for table, kind in (("positions", Qty), ("books", StrategyBook)):
+        rows = [decode(p) for (p,) in db.execute(f"select payload from {table}")]
+        if any(type(row) is not kind for row in rows):
+            raise TypeError(table)
+        counts[table] = sum(bool(x.value if type(x) is Qty else x.qty) for x in rows)
+    found = [f"{n} {t}" for t, n in counts.items() if n]
+
+    odd: dict[str, int] = {}
+    for key, payload in db.execute("select key, payload from recovery_active"):
+        kind = str(decode(key)).partition(":")[0]
+        good = kind in HISTORY
+        if kind == "command":
+            good = json.loads(decode(payload)).get("state") in ENDED
+        elif kind == "history_gap":
+            # The Trader could not look far enough back. That hides the end of an order of its
+            # own, so it only means nothing when there never was one.
+            good = not count("orders")
+        if not good:
+            kind = kind if kind.replace("_", "").isalnum() and len(kind) < 30 else "unknown"
+            odd[kind] = odd.get(kind, 0) + 1
+    found += [f"{n} recovery {k}" for k, n in sorted(odd.items())]
+
+    seen = []
+    for (payload,) in db.execute("select payload from fills where active = 1"):
+        fill = decode(payload)
+        if type(fill) is not FillRecord:
+            raise TypeError("fills")
+        e = fill.event
+        mine = (fill.order_key, fill.strategy) != (None, None) or (
+            e.order_link_id is not None and parse_order_link_id(e.order_link_id) is not None
+        )
+        seen.append(
+            None
+            if mine
+            else Outside(
+                e.exec_id,
+                e.exchange_order_id,
+                e.symbol.value,
+                e.qty.value,
+                e.price.value,
+                milliseconds(e.exec_time),
+            )
+        )
+    if len(seen) != len(expected.fills) or set(seen) != expected.fills:
+        found.append(f"{len(seen)} fills without an owner that are not exactly the expected ones")
+    return found
 
 
 # --- nothing secret -------------------------------------------------------------------------

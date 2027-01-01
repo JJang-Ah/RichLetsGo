@@ -303,17 +303,35 @@ def test_a_secret_field_stops_step_one(tmp_path):
 # --- the commands ---------------------------------------------------------------------------
 
 
+NOTED = dict(execution="e", order="o", symbol="BTCUSDT", quantity="-3", price="5", at=7)
+
+
 def settings(folder, **change):
     body = dict(
-        account=str(UID), telegram_chat=None, data="data", trader_db="t", status="paper.json"
-    )
+        account=str(UID), telegram_chat=None, data="data", trader_db="t", trader_journal="j",
+        trader={"account": "demo-account", "fills": [NOTED]}, status="paper.json",
+    )  # fmt: skip
     path = folder / "check-config.json"
     path.write_text(json.dumps(body | change), "utf-8")
     return path
 
 
 @pytest.mark.parametrize(
-    "change", [{"account": 5}, {"account": "x"}, {"telegram_chat": "5"}, {"more": 1}]
+    "change",
+    [
+        {"account": 5},
+        {"account": "x"},
+        {"telegram_chat": "5"},
+        {"more": 1},
+        {"trader": {"account": "demo-account"}},
+        {"trader": {"account": 5, "fills": []}},
+        {"trader": {"account": "demo-account", "fills": [NOTED, NOTED]}},
+        {"trader": {"account": "demo-account", "fills": [NOTED | {"order": ""}]}},
+        {"trader": {"account": "demo-account", "fills": [NOTED | {"quantity": "x"}]}},
+        {"trader": {"account": "demo-account", "fills": [NOTED | {"quantity": -3}]}},
+        {"trader": {"account": "demo-account", "fills": [NOTED | {"at": "7"}]}},
+        {"trader": {"account": "demo-account", "fills": [{"order": "o"}]}},
+    ],
 )
 def test_the_configuration_has_exactly_its_values(tmp_path, change):
     with pytest.raises(SystemExit):
@@ -326,7 +344,7 @@ def services(monkeypatch):
     monkeypatch.setattr(guard, "service", lambda name: now[name])
     monkeypatch.setattr(guard, "programs", lambda: "")
     monkeypatch.setattr(guard, "free", lambda port: True)
-    monkeypatch.setattr(guard, "left_open", lambda path: "")
+    monkeypatch.setattr(guard, "left_open", lambda *_: "")
     return now
 
 
@@ -415,10 +433,10 @@ def test_play_needs_the_account_for_itself(bench, monkeypatch, services):
     with pytest.raises(SystemExit, match="handed over"):
         bench(*words)
     services[guard.SERVICES[0]] = guard.Service(1, "disabled")
-    monkeypatch.setattr(guard, "left_open", lambda path: "1 orders")
+    monkeypatch.setattr(guard, "left_open", lambda *_: "1 orders")
     with pytest.raises(SystemExit, match="1 orders"):
         bench(*words)
-    monkeypatch.setattr(guard, "left_open", lambda path: "")
+    monkeypatch.setattr(guard, "left_open", lambda *_: "")
     with guard.only(), pytest.raises(SystemExit, match="another program"):
         bench(*words)
     assert not bench.folders and not bench.fake.asked

@@ -2,15 +2,21 @@
 
 import asyncio
 import itertools
+import json
 import socket
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 
 import pytest
 
 pytest.importorskip("numpy")
+import test_oms as oms
+from test_d121_demo_check import check
 from test_d121_live_demo import (
     CREATE,
     STOP,
@@ -27,6 +33,20 @@ from test_d121_live_demo import (
     wait,
     written,
 )
+
+from richletsgo.domain import (
+    Environment,
+    ExecutionEvent,
+    OrderState,
+    Price,
+    Qty,
+    StrategyId,
+    Symbol,
+)
+from richletsgo.portfolio.models import StrategyBook
+from richletsgo.storage.codec import encode
+from richletsgo.storage.contracts import FillRecord, FillStatus
+from richletsgo.storage.sqlite import SqliteDatabase
 
 GOOD = guard.Service(guard.STOPPED, guard.DISABLED)
 
@@ -132,21 +152,236 @@ def test_the_real_questions_to_windows_have_answers():
         guard.state("RichLetsGo-no-such-service")
 
 
-def test_unfinished_work_of_the_trader_is_counted(tmp_path):
-    path = tmp_path / "trading.sqlite"
-    assert guard.left_open(path) == "the Trader's file cannot be read" and not path.exists()
-    db = sqlite3.connect(path)
-    for name in guard.OPEN_WORK:
-        db.execute(f"create table {name}(active int)")
-        db.execute(f"insert into {name} values(0)")
-    db.execute("create table protective_operations(phase text)")
-    db.commit()
-    assert guard.left_open(path) == ""
-    db.execute("insert into orders values(1)")
-    db.execute("insert into protective_operations values('x')")
-    db.commit()
-    db.close()
-    assert guard.left_open(path) == "1 orders, 1 protective_operations"
+# --- what the Trader has left ------------------------------------------------------------------
+
+AT = datetime(2026, 12, 27, 9, 7, 12, tzinfo=UTC)
+FILL = ExecutionEvent(
+    "fill-1",
+    None,
+    "order-1",
+    Symbol.BTCUSDT,
+    Qty(D("-3.007")),
+    Price(D("49689.4")),
+    D(29),
+    AT,
+    True,
+)
+NOTED = guard.Outside(
+    "fill-1", "order-1", "BTCUSDT", D("-3.007"), D("49689.4"), 1798362432000
+)  # fmt: skip
+
+
+def command(name, state):
+    return json.dumps(dict(request_id=name, source="web", state=state, command="pause"))
+
+
+NORMAL = {
+    "reconciliation:BTCUSDT": AT.isoformat(),
+    "boundary_checkpoint:x:fills": "true",
+    "boundary_input:x": "{}",
+    "boundary_output:x": "{}",
+    "position_snapshot:x:BTCUSDT": '{"S1": "0", "S2": "0"}',
+    "config_version:abc": "{}",
+    "strategy_state:BTCUSDT": "{}",
+    "telegram_cursor:owner": "x",
+    "trader:last_boundary": AT.isoformat(),
+    "pauses": "[]",
+    "pause_revision": "3",
+    "equity_tracker": "{}",
+    "command:1": command("1", "completed"),
+}
+
+
+class File:
+    """The Trader's real file, filled through its own code."""
+
+    def __init__(self, folder):
+        self.path, self.journal = folder / "trading.sqlite", folder / "journal"
+        self.journal.mkdir()
+        (self.journal / "journal-00000001.jsonl").touch()
+        self.db = SqliteDatabase(self.path, "demo-account", Environment.DEMO, now=lambda: AT)
+        asyncio.run(self.db.migrate())
+        self.keep(**NORMAL)
+        self.add(FILL)
+
+    def change(self, work):
+        async def inner():
+            async with self.db.unit_of_work() as u:
+                work(u)
+                await u.commit()
+
+        asyncio.run(inner())
+
+    def keep(self, **records):
+        self.change(lambda u: [u.recovery.put(k, v) for k, v in records.items()])
+
+    def add(self, event, status=FillStatus.PENDING_ATTRIBUTION):
+        self.change(lambda u: u.fills.add(FillRecord(event, status, None, None)))
+
+    def sql(self, text, *values):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute(text, values)
+            db.commit()
+
+    def left(self, *noted, account="demo-account"):
+        return guard.left_open(
+            self.path, self.journal, guard.Trader(account, frozenset(noted or (NOTED,)))
+        )
+
+
+@pytest.fixture
+def trader(tmp_path):
+    return File(tmp_path)
+
+
+def test_normal_history_and_the_noted_fill_are_not_work(trader):
+    assert trader.left() == ""
+    before = trader.path.read_bytes()
+    assert trader.left() == "" and trader.path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "journal:op:requested",
+        "journal:op:result",
+        "trail:order:100",
+        "replacement:action",
+        "d90:op",
+        "outcome:op",
+        "unknown:order",
+        "unbooked:order",
+        "action_result:x",
+        "something_new:x",
+        "something_new",
+    ],
+)
+def test_a_record_of_an_order_or_an_unknown_one_is_work(trader, key):
+    trader.sql("insert into recovery_active values('demo-account', ?, '\"{}\"', 0, 1)", encode(key))
+    assert trader.left() == f"1 recovery {key.partition(':')[0]}"
+
+
+@pytest.mark.parametrize("state", ["accepted", "pending", "confirming", "x"])
+def test_a_command_that_still_runs_is_work(trader, state):
+    trader.keep(**{"command:2": command("2", state)})
+    assert trader.left() == "1 recovery command"
+
+
+@pytest.mark.parametrize(
+    "state, open_",
+    [(OrderState.UNKNOWN, True), (OrderState.OPEN, True), (OrderState.CANCELLED, False)],
+)
+def test_an_order_without_an_end_is_work(trader, state, open_):
+    trader.change(lambda u: u.orders.put(replace(oms.order(), state=state)))
+    assert trader.left() == ("1 orders" if open_ else "")
+
+
+def test_a_gap_in_the_history_means_nothing_only_without_orders(trader):
+    trader.keep(**{"history_gap:BTCUSDT": "unresolved"})
+    assert trader.left() == ""
+    trader.change(lambda u: u.orders.put(replace(oms.order(), state=OrderState.CANCELLED)))
+    assert trader.left() == "1 recovery history_gap"
+
+
+@pytest.mark.parametrize("table", (*guard.ANY_ROW, *guard.OPEN_ROW))
+def test_every_kind_of_work_is_looked_for(trader, table):
+    with closing(sqlite3.connect(trader.path)) as db:
+        names = [(r[1], r[2]) for r in db.execute(f"pragma table_info({table})")]
+    row = {n: "{}" if n == "payload" else 1 if kind == "INTEGER" else "x" for n, kind in names}
+    marks = ",".join("?" * len(row))
+    trader.sql(f"insert into {table}({','.join(row)}) values({marks})", *row.values())
+    assert trader.left() == f"1 {table}"
+
+
+def test_a_holding_in_the_books_is_work_and_a_flat_book_is_not(trader):
+    flat = StrategyBook(StrategyId.S1, Symbol.BTCUSDT)
+    trader.change(lambda u: u.portfolio.put_book(flat))
+    assert trader.left() == ""
+    trader.change(lambda u: u.portfolio.put_book(replace(flat, qty=D(1), avg_price=D(5))))
+    assert "1 books" in trader.left()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"exec_id": "fill-2"},
+        {"exchange_order_id": "order-2"},
+        {"symbol": Symbol.ETHUSDT},
+        {"qty": Qty(D("3.007"))},
+        {"qty": Qty(D("-3.006"))},
+        {"price": Price(D("49689.5"))},
+        {"exec_time": AT + timedelta(milliseconds=1)},
+        {"order_link_id": oms.order().order_link_id},
+    ],
+)
+def test_one_fill_is_not_as_good_as_another(trader, change):
+    other = replace(FILL, **change)
+    trader.sql("delete from fills")
+    assert "0 fills without an owner" in trader.left()
+    trader.add(other)
+    found = trader.left()
+    assert "1 fills without an owner" in found and "fill-" not in found and "order-" not in found
+    trader.sql("delete from fills")
+    trader.add(FILL)
+    assert trader.left() == ""
+    if "exec_id" not in change:
+        other = replace(other, exec_id="fill-3")
+    trader.add(other, FillStatus.EXTERNAL)
+    assert "2 fills without an owner" in trader.left()
+
+
+def test_no_fill_is_expected_when_none_was_noted(trader):
+    found = guard.left_open(trader.path, trader.journal, guard.Trader("demo-account", frozenset()))
+    assert "1 fills without an owner" in found
+
+
+def test_what_cannot_be_read_or_belongs_elsewhere_is_refused(trader, tmp_path):
+    assert trader.left(account="other") == "the file of another account"
+    trader.sql("update meta set value = 'live' where key = 'environment'")
+    assert trader.left() == "the file of another account"
+    trader.sql("update meta set value = 'demo' where key = 'environment'")
+    trader.sql("insert into schema_version values(99, 0)")
+    assert trader.left() == "another version of the Trader's file"
+    trader.sql("delete from schema_version where version = 99")
+    assert trader.left() == ""
+    for text in ('"x"', "5", '{"type": "Nothing", "fields": {}}', '{"decimal": "x"}'):
+        trader.sql("update fills set payload = ?", text)
+        assert trader.left() == "the Trader's file cannot be understood"
+    missing = tmp_path / "no.sqlite"
+    noted = guard.Trader("demo-account", frozenset({NOTED}))
+    assert guard.left_open(missing, trader.journal, noted) == "the Trader's file cannot be read"
+    assert not missing.exists()
+    missing.write_bytes(b"not a database" * 100)
+    assert guard.left_open(missing, trader.journal, noted) == "the Trader's file cannot be read"
+
+
+def test_the_protection_journal_counts_as_well(trader):
+    (trader.journal / "archive").mkdir()
+    assert trader.left() == ""
+    (trader.journal / "journal-00000002.jsonl").write_text("{}\n")
+    assert trader.left() == "records in the protection journal"
+    (trader.journal / "journal-00000002.jsonl").unlink()
+    (trader.journal / "JOURNAL_UNCERTAIN").touch()
+    assert trader.left() == "records in the protection journal"
+    noted = guard.Trader("demo-account", frozenset({NOTED}))
+    assert "cannot be read" in guard.left_open(trader.path, trader.path / "no", noted)
+
+
+def test_the_check_reads_these_files_through_its_configuration(trader, tmp_path):
+    noted = dict(
+        execution="fill-1", order="order-1", symbol="BTCUSDT", quantity="-3.007",
+        price="49689.40", at=1798362432000,
+    )  # fmt: skip
+    body = dict(
+        account="7", telegram_chat=None, data="data", trader_db="trading.sqlite",
+        trader_journal="journal", trader={"account": "demo-account", "fills": [noted]}, status="s",
+    )  # fmt: skip
+    path = tmp_path / "check-config.json"
+    path.write_text(json.dumps(body), "utf-8")
+    assert check.unfinished_trader(check.read_settings(path)) == ""
+    body["trader"]["fills"] = []
+    path.write_text(json.dumps(body), "utf-8")
+    assert "1 fills" in check.unfinished_trader(check.read_settings(path))
 
 
 @pytest.mark.parametrize("command", ["begin", "run"])

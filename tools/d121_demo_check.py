@@ -49,19 +49,47 @@ class Settings:
     telegram_chat: int | None
     data: Path
     trader_db: Path  # only read
+    trader_journal: Path  # only read
+    trader: guard.Trader
     status: Path  # of the registered record, only read
 
 
 def read_settings(path: Path) -> Settings:
-    names = {"account", "telegram_chat", "data", "trader_db", "status"}
+    names = {"account", "telegram_chat", "data", "trader_db", "trader_journal", "trader", "status"}
     body = run.exactly(json.loads(path.read_text("utf-8")), names, "configuration")
     account, chat = body["account"], body["telegram_chat"]
     if not (isinstance(account, str) and account.isdigit()):
         raise SystemExit("configuration: the account's number is missing")
     if chat is not None and type(chat) is not int:
         raise SystemExit("configuration: telegram_chat is a whole number or null")
-    places = (path.resolve().parent / body[k] for k in ("data", "trader_db", "status"))
-    return Settings(account, chat, *places)
+    at = {
+        k: path.resolve().parent / body[k]
+        for k in ("data", "trader_db", "trader_journal", "status")
+    }
+    return Settings(account, chat, trader=read_trader(body["trader"]), **at)
+
+
+def read_trader(body: Any) -> guard.Trader:
+    """The label of the Trader's file and the outside fills it is known to hold."""
+    body = run.exactly(body, {"account", "fills"}, "configuration: trader")
+    names, fills = {"execution", "order", "symbol", "quantity", "price", "at"}, []
+    try:
+        for row in body["fills"]:
+            row = run.exactly(row, names, "configuration: trader: fills")
+            texts = [row[k] for k in ("execution", "order", "symbol", "quantity", "price")]
+            if any(not isinstance(x, str) or not x for x in texts) or type(row["at"]) is not int:
+                raise ValueError
+            fills.append(guard.Outside(*texts[:3], Decimal(texts[3]), Decimal(texts[4]), row["at"]))
+        known = frozenset(fills)
+        if len(known) != len(fills) or not isinstance(body["account"], str):
+            raise ValueError
+    except (ValueError, TypeError, ArithmeticError):
+        raise SystemExit("configuration: trader is not complete") from None
+    return guard.Trader(body["account"], known)
+
+
+def unfinished_trader(settings: Settings) -> str:
+    return guard.left_open(settings.trader_db, settings.trader_journal, settings.trader)
 
 
 def write(path: Path, body: Any) -> None:
@@ -96,7 +124,7 @@ def handover(settings: Settings) -> bool:
     before = json.loads(path.read_text("utf-8"))
     for name, was in before.items():
         print(f"{name}: at first {was}, now {now.get(name)}")
-    print("open work of the Trader:", guard.left_open(settings.trader_db) or "none")
+    print("open work of the Trader:", unfinished_trader(settings) or "none")
     print("ready for the check:", guard.others() or guard.programs() or "yes")
     return bool(before == now)
 
@@ -435,7 +463,7 @@ def start_play(settings: Settings, bundle: int, a: str, b: str) -> None:
     else:
         if not (settings.data / "services.json").exists():
             raise SystemExit("note the state of the services first: handover")
-        left = guard.left_open(settings.trader_db)
+        left = unfinished_trader(settings)
         if left:
             raise SystemExit(f"the Trader has not finished: {left}")
         if not a or not b:
