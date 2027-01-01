@@ -26,7 +26,7 @@ from richletsgo.domain.values import finite_decimal
 from richletsgo.oms.fills import Attribution, FillResult, apply_execution, ingest_order_event
 from richletsgo.oms.models import OrderRecord
 from richletsgo.risk.records import EpisodeRecord, EpisodeState
-from richletsgo.storage.contracts import FillStatus, UnitOfWork
+from richletsgo.storage.contracts import FillRecord, FillStatus, UnitOfWork
 
 from .closing import CloseView, StrategyView, advance_close
 from .models import (
@@ -51,6 +51,11 @@ def remaining(order: OrderRecord) -> Decimal:
     return max(
         ZERO, abs(order.qty.value) - max(abs(order.booked_qty.value), order.exchange_cum_exec_qty)
     )
+
+
+def outside_qty(uow: UnitOfWork, symbol: Symbol) -> Decimal:
+    """Signed part of the exchange position that confirmed foreign orders opened."""
+    return Decimal(uow.recovery.get("outside:" + symbol.value) or 0)
 
 
 def settled(uow: UnitOfWork, episode: EpisodeRecord) -> bool:
@@ -225,7 +230,7 @@ class PortfolioService:
             strategies = ([attr.strategy] if attr.strategy else []) + [StrategyId.S2, StrategyId.S1]
             seen: set[StrategyId] = set()
             left = abs(qty)
-            outside = self._outside(uow, symbol)
+            outside = outside_qty(uow, symbol)
             if attr.external and outside * qty < 0:
                 # What outside orders opened is closed first; it never was in our books.
                 left -= min(left, abs(outside))
@@ -236,6 +241,10 @@ class PortfolioService:
                 seen.add(strategy)
                 book = uow.portfolio.book(strategy, symbol)
                 amount = min(left, abs(book.qty)) if book.qty * qty < 0 else ZERO
+                if amount and attr.external:
+                    # What we only bought after it is not what it sold.
+                    held = self._held_at(uow, strategy, event)
+                    amount = min(amount, abs(held)) if held * qty < 0 else ZERO
                 if amount:
                     allocations.append((book, amount))
                     left -= amount
@@ -298,9 +307,58 @@ class PortfolioService:
         self.reconcile(uow)
 
     @staticmethod
-    def _outside(uow: UnitOfWork, symbol: Symbol) -> Decimal:
-        """Signed part of the exchange position that confirmed foreign orders opened."""
-        return Decimal(uow.recovery.get("outside:" + symbol.value) or 0)
+    def _later(uow: UnitOfWork, event: ExecutionEvent) -> list[FillRecord]:
+        """Fills of this contract that are already booked although they came after `event`."""
+        return [
+            f
+            for f in uow.fills.all()
+            if f.status is not FillStatus.PENDING_ATTRIBUTION
+            and f.event.symbol is event.symbol
+            and f.event.exec_id != event.exec_id
+            and f.event.exec_time >= event.exec_time
+        ]
+
+    def _held_at(self, uow: UnitOfWork, strategy: StrategyId, event: ExecutionEvent) -> Decimal:
+        """Our quantity just before `event`. known_order has seen to it that this is known."""
+        held = uow.portfolio.book(strategy, event.symbol).qty
+        for fill in self._later(uow, event):
+            delta = json.loads(uow.recovery.get("position_delta:" + fill.event.exec_id) or "{}")
+            held -= Decimal(delta.get(strategy.value, 0))
+        return held
+
+    def known_order(self, uow: UnitOfWork, events: tuple[ExecutionEvent, ...]) -> bool:
+        """Whether these outside fills of one moment leave our books the same in any order.
+
+        If not, nothing is booked and no stop is reduced. The contract stays paused with the fills
+        pending; once our books are flat the sequence no longer matters and they are released.
+        """
+        first = events[0]
+        books = [uow.portfolio.book(s, first.symbol) for s in StrategyId]
+        if not any(b.qty for b in books):
+            return True
+        later = self._later(uow, first)
+        signs = {e.qty.value > 0 for e in events}
+        signs |= {f.event.qty.value > 0 for f in later if f.status is FillStatus.EXTERNAL}
+        tied = any(
+            f.status is FillStatus.BOOKED and f.event.exec_time == first.exec_time for f in later
+        ) and any(b.qty * first.qty.value < 0 for b in books)
+        clear = (
+            len(signs) == 1
+            and not tied
+            and all(uow.recovery.get("position_delta:" + f.event.exec_id) for f in later)
+        )
+        if not clear:
+            self._emit(
+                uow,
+                Action(
+                    f"{first.exec_id}:sequence",
+                    ActionKind.ALERT,
+                    StrategyId.S2,
+                    first.symbol,
+                    detail="the sequence of outside fills is not known; books and stops unchanged",
+                ),
+            )
+        return clear
 
     @staticmethod
     def _put_outside(uow: UnitOfWork, symbol: Symbol, qty: Decimal) -> None:
@@ -638,6 +696,7 @@ class PortfolioService:
             self.book_execution,
             reference_price=reference_price,
             lookup_confirmed=lookup_confirmed,
+            known_order=self.known_order,
         )
         await self.tick()
 
@@ -716,6 +775,8 @@ class PortfolioService:
                 for f in uow.fills.all()
             ):
                 raise ValueError("pending attribution prevents recovery")
+            if outside_qty(uow, symbol):
+                raise ValueError("an outside position prevents recovery")
             if any(
                 i.symbol is symbol and i.state is not CloseState.DONE
                 for i in uow.portfolio.intents()

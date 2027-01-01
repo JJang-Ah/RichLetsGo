@@ -33,7 +33,14 @@ from richletsgo.exchange.contracts import (
 )
 from richletsgo.notify.events import Notice
 from richletsgo.portfolio.models import Action, ActionKind, StrategyBook
-from richletsgo.portfolio.service import CONFIRMED, STOPS, PortfolioService, invariants, remaining
+from richletsgo.portfolio.service import (
+    CONFIRMED,
+    STOPS,
+    PortfolioService,
+    invariants,
+    outside_qty,
+    remaining,
+)
 from richletsgo.portfolio.trailing import (
     can_amend,
     ingest_trail_record,
@@ -46,6 +53,7 @@ from richletsgo.risk.pause import Pause, PauseKind, PauseState
 from richletsgo.risk.records import EpisodeState
 from richletsgo.storage.contracts import FillStatus, UnitOfWork
 
+from .fills import is_foreign
 from .journal import JournalCorrupt, JournalRecord, ProtectiveJournal
 from .models import OrderRecord
 from .recovery import CancelResult, RecoveryAction, resolve_unknown
@@ -353,13 +361,22 @@ class Synchronizer:
             and not isinstance(opened, ExchangeError)
         )
         # Parents before attached children, then fills; execution delivery itself
-        # still exercises pending attribution via the live buffer.
+        # still exercises pending attribution via the live buffer. Orders of somebody else come
+        # last: their fills are booked in the order of execution, so all have to be here first.
+        outside = []
         for event in sorted(
             (*history, *opened), key=lambda e: (bool(e.parent_order_link_id), e.event_time)
         ):
-            await self._order(event, confirmed=True)
+            async with self.uow_factory() as uow:
+                known = uow.orders.find(event.order_link_id, event.exchange_order_id)
+            if known is None and is_foreign(event):
+                outside.append(event)
+            else:
+                await self._order(event, confirmed=True)
         for execution in executions:
             await self.portfolio.on_execution(execution)
+        for event in outside:
+            await self._order(event, confirmed=True)
         async with self.uow_factory() as uow:
             observed = frozenset(
                 o.key
@@ -873,10 +890,14 @@ class Synchronizer:
                     pending = any(
                         f.status is FillStatus.PENDING_ATTRIBUTION for f in uow.fills.all()
                     )
+                    # Until the last outside quantity is gone again, equal sums prove nothing: the
+                    # position may be older than a fill, or the closing fill not here yet.
+                    outside = any(outside_qty(uow, s) for s in self.symbols)
                     snapshots = {s: uow.portfolio.stop_snapshot_at(s) for s in self.symbols}
                 if (
                     unsettled
                     or pending
+                    or outside
                     or invariants(
                         books,
                         {p.symbol: p.qty for p in positions},
