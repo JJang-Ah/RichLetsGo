@@ -225,7 +225,10 @@ class PortfolioService:
             strategies = ([attr.strategy] if attr.strategy else []) + [StrategyId.S2, StrategyId.S1]
             seen: set[StrategyId] = set()
             left = abs(qty)
-            fee_left = event.fee
+            outside = self._outside(uow, symbol)
+            if attr.external and outside * qty < 0:
+                # What outside orders opened is closed first; it never was in our books.
+                left -= min(left, abs(outside))
             allocations: list[tuple[StrategyBook, Decimal]] = []
             for strategy in strategies:
                 if strategy in seen:
@@ -236,10 +239,16 @@ class PortfolioService:
                 if amount:
                     allocations.append((book, amount))
                     left -= amount
-            if left:
+            if left and not attr.external:
                 raise ValueError(
                     "reduction exceeds reconciled holdings; synchronize before booking"
                 )
+            ours = sum((amount for _, amount in allocations), ZERO)
+            if attr.external and ours != abs(qty):
+                # The rest belongs to nobody here. It is only counted, never adopted: until it is
+                # gone again the books differ from the exchange, so synchronization stays closed.
+                self._put_outside(uow, symbol, outside + qty - ours.copy_sign(qty))
+            fee_left = event.fee if ours == abs(qty) else event.fee * ours / abs(qty)
             for index, (book, amount) in enumerate(allocations):
                 fee = fee_left if index == len(allocations) - 1 else event.fee * amount / abs(qty)
                 fee_left -= fee
@@ -270,7 +279,9 @@ class PortfolioService:
                         ActionKind.ALERT,
                         strategy,
                         symbol,
-                        detail="external/overflow reduction allocated S2 then S1",
+                        detail="external/overflow reduction allocated S2 then S1"
+                        if ours
+                        else "external order changed the position; the books are unchanged",
                     ),
                 )
                 if attr.external:
@@ -281,10 +292,22 @@ class PortfolioService:
                             ActionKind.PAUSE,
                             strategy,
                             symbol,
-                            detail="external reduction",
+                            detail="external reduction" if ours else "external position change",
                         ),
                     )
         self.reconcile(uow)
+
+    @staticmethod
+    def _outside(uow: UnitOfWork, symbol: Symbol) -> Decimal:
+        """Signed part of the exchange position that confirmed foreign orders opened."""
+        return Decimal(uow.recovery.get("outside:" + symbol.value) or 0)
+
+    @staticmethod
+    def _put_outside(uow: UnitOfWork, symbol: Symbol, qty: Decimal) -> None:
+        key = "outside:" + symbol.value
+        uow.recovery.put(key, format(qty, "f") if qty else "0")
+        if not qty:
+            uow.recovery.archive(key)
 
     def _sync_links(self, uow: UnitOfWork) -> None:
         for book in uow.portfolio.books():
