@@ -6,25 +6,32 @@ changed. What cannot be read counts as a reason to stop, never as a good answer.
 """
 
 import ctypes
+import hashlib
 import json
+import re
 import socket
 import sqlite3
 import subprocess
 import sys
 import traceback
 import winreg
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from richletsgo.domain import Qty, parse_order_link_id
+from richletsgo.domain import Qty, StrategyId, Symbol, parse_order_link_id
 from richletsgo.portfolio.models import StrategyBook
+from richletsgo.risk.equity import AccountSnapshot, TrackerState
+from richletsgo.risk.pause import PauseState
+from richletsgo.risk.resume import ResumeRecord
 from richletsgo.storage.codec import decode, milliseconds
 from richletsgo.storage.contracts import FillRecord
 from richletsgo.storage.schema import VERSION
+from richletsgo.strategy.models import S1State
 
 # Fixed here: neither a folder, a worktree nor a setting can lead to a second lock.
 LOCK = "Global\\RichLetsGo-bybit-demo-account"
@@ -43,33 +50,143 @@ ANY_ROW = (
     "unallocated_funding",
 )
 OPEN_ROW = ("orders", "close_intents", "episodes")
-# What the Trader writes down in normal running and never clears. Everything else in its recovery
-# records, known or not, belongs to an order, a stop or a repair and is not passed over.
-HISTORY = frozenset(
-    {
-        "boundary_checkpoint",
-        "boundary_input",
-        "boundary_output",
-        "command_identity",
-        "config_version",
-        "daily_strategy_baseline",
-        "equity_tracker",
-        "live_trade_ledger",
-        "notification",
-        "pause_revision",
-        "pauses",
-        "position_delta",
-        "position_snapshot",
-        "reconciliation",
-        "resume_record",
-        "strategy_state",
-        "telegram_batch",
-        "telegram_cursor",
-        "trader",
-    }
-)
 ENDED = ("completed", "rejected", "interrupted")  # a command that the Trader no longer works on
 ALREADY_EXISTS = 183
+
+
+# --- what the Trader writes down in normal running and never clears ---------------------------
+
+
+def _need(good: bool) -> None:
+    if not good:
+        raise ValueError("not as the Trader writes it")
+
+
+def _time(text: str) -> None:
+    _need(datetime.fromisoformat(text).utcoffset() == timedelta(0))
+
+
+def _both(text: str) -> None:
+    """One finite number for each strategy."""
+    found = json.loads(text)
+    _need(type(found) is dict and set(found) == {s.value for s in StrategyId})
+    _need(all(type(v) is str and Decimal(v).is_finite() for v in found.values()))
+
+
+def _stored(kind: type) -> Callable[[str, str], None]:
+    return lambda _, text: _need(type(decode(text)) is kind)
+
+
+def _input(name: str, text: str) -> None:
+    found = decode(text)
+    if name.endswith(":account"):
+        _need(type(found) is tuple and len(found) == 2 and type(found[0]) is AccountSnapshot)
+    else:
+        _need(type(found) is dict and set(found) == {"at", "bars", "available"})
+        _need(found["at"].isoformat() == name)
+
+
+def _identity(name: str, text: str) -> None:
+    found = decode(name)
+    _need(type(found) is tuple and [type(x) for x in found] == [str, str])
+    _need(re.fullmatch(r"[\w:-]+", text) is not None)
+
+
+def _notification(name: str, text: str) -> None:
+    found = json.loads(text)
+    _need(name == f"{found.get('storage_key', found['request_id'])}:{found['state']}")
+
+
+def _state(name: str, text: str) -> None:
+    found = decode(text)
+    _need(type(found) is S1State and found.symbol.value == name)
+
+
+def _pauses(_: str, text: str) -> None:
+    found = json.loads(text)
+    _need(type(found) is list)
+    PauseState.from_json(found)
+
+
+TELEGRAM = {
+    "updates": {"offset", "last_received", "blocked"},
+    "pauses": {"values", "sequence"},
+    "send": {"next"},
+    "warnings": {"episodes", "pending"},
+}
+
+
+def _telegram(name: str, text: str) -> None:
+    if name == "owner":
+        return _need(re.fullmatch(r"[\w:-]+", text) is not None)
+    found, kind = json.loads(text), name.rpartition(":")[2]
+    if kind == "pause_transitions":
+        return _need(type(found) is list)
+    _need(type(found) is dict and bool(found) and set(found) <= TELEGRAM[kind])
+
+
+def _ledger(_: str, text: str) -> None:
+    found = decode(text)
+    _need(type(found) is tuple and [type(x) for x in found] == [tuple, frozenset, dict, frozenset])
+
+
+_HOUR = r"\d{4}-\d\d-\d\dT\d\d:00:00\+00:00"
+_SYMBOL = "(" + "|".join(s.value for s in Symbol) + ")"
+# The whole name and the value as the Trader's own code writes them. Everything else in its
+# recovery records, known or not, belongs to an order, a stop or a repair, or cannot be judged.
+# A record without a second part has the name alone (None).
+HISTORY: dict[str, tuple[str | None, Callable[[str, str], None]]] = {
+    "boundary_checkpoint": (
+        _HOUR + ":(fills|funding|account|signals)",
+        lambda _, text: _need(text == "true"),
+    ),
+    "boundary_input": (_HOUR + "(:account)?", _input),
+    "boundary_output": (_HOUR, _stored(tuple)),
+    "command_identity": (".+", _identity),
+    "config_version": (
+        "[0-9a-f]{64}",
+        lambda name, text: _need(hashlib.sha256(text.encode()).hexdigest() == name),
+    ),
+    "daily_strategy_baseline": (None, lambda _, text: _both(text)),
+    "equity_tracker": (None, _stored(TrackerState)),
+    "live_trade_ledger": (None, _ledger),
+    "notification": (".+", _notification),
+    "pause_revision": (None, lambda _, text: _need(text.isdecimal())),
+    "pauses": (None, _pauses),
+    "position_delta": (".+", lambda _, text: _both(text)),
+    "position_snapshot": (f"{_HOUR}:{_SYMBOL}", lambda _, text: _both(text)),
+    "reconciliation": (_SYMBOL, lambda _, text: _time(text)),
+    "resume_record": (".+", _stored(ResumeRecord)),
+    "strategy_state": (_SYMBOL, _state),
+    "telegram_batch": (".+:(warnings|pause_transitions)", _telegram),
+    "telegram_cursor": ("owner|.+:(updates|pauses|send)", _telegram),
+    "trader": ("last_boundary", lambda _, text: _time(text)),
+}
+
+
+def _history(key: str, text: str) -> bool:
+    """Whether this is a record of normal running, whole and readable."""
+    kind, colon, name = key.partition(":")
+    if kind not in HISTORY:
+        return False
+    form, check = HISTORY[kind]
+    if (form is None) == bool(colon) or (form and not re.fullmatch(form, name)):
+        return False
+
+    def whole() -> None:
+        if form and form.startswith(_HOUR):
+            _time(name[:25])
+        check(name, text)
+
+    return _sound(whole)
+
+
+def _sound(check: Callable[[], None]) -> bool:
+    try:
+        check()
+    except (ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
+        return False
+    return True
 
 
 # --- one program ----------------------------------------------------------------------------
@@ -237,6 +354,11 @@ def left_open(database: Path, journal: Path, expected: Trader) -> str:
     return ", ".join(found)
 
 
+def _ended(name: str, text: str) -> None:
+    found = json.loads(text)
+    _need(found.get("storage_key", found["request_id"]) == name and found["state"] in ENDED)
+
+
 def _unfinished(db: sqlite3.Connection, expected: Trader) -> list[str]:
     def count(table: str, where: str = "") -> int:
         return int(db.execute(f"select count(*) from {table} {where}").fetchone()[0])
@@ -256,15 +378,20 @@ def _unfinished(db: sqlite3.Connection, expected: Trader) -> list[str]:
     found = [f"{n} {t}" for t, n in counts.items() if n]
 
     odd: dict[str, int] = {}
-    for key, payload in db.execute("select key, payload from recovery_active"):
-        kind = str(decode(key)).partition(":")[0]
-        good = kind in HISTORY
+    for raw, payload in db.execute("select key, payload from recovery_active"):
+        key, text = decode(raw), decode(payload)
+        if type(key) is not str or type(text) is not str:
+            raise TypeError("recovery_active")
+        kind, _, name = key.partition(":")
+        good = _history(key, text)
         if kind == "command":
-            good = json.loads(decode(payload)).get("state") in ENDED
+            good = _sound(lambda name=name, text=text: _ended(name, text))  # type: ignore[misc]
         elif kind == "history_gap":
-            # The Trader could not look far enough back. That hides the end of an order of its
-            # own, so it only means nothing when there never was one.
-            good = not count("orders")
+            # The Trader could not look far enough back. That may hide the end of an order of its
+            # own, so it is passed over only when there never was one, and only as it is written.
+            good = (
+                name in {s.value for s in Symbol} and text == "unresolved" and not count("orders")
+            )
         if not good:
             kind = kind if kind.replace("_", "").isalnum() and len(kind) < 30 else "unknown"
             odd[kind] = odd.get(kind, 0) + 1

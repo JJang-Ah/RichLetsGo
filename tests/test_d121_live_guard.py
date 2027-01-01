@@ -1,6 +1,7 @@
 """One program on the demo account, and nothing secret in what is written (M2-22e, PR 3)."""
 
 import asyncio
+import hashlib
 import itertools
 import json
 import socket
@@ -44,9 +45,11 @@ from richletsgo.domain import (
     Symbol,
 )
 from richletsgo.portfolio.models import StrategyBook
+from richletsgo.risk.equity import AccountSnapshot, EquityTracker
 from richletsgo.storage.codec import encode
 from richletsgo.storage.contracts import FillRecord, FillStatus
 from richletsgo.storage.sqlite import SqliteDatabase
+from richletsgo.strategy.models import S1State, Trend
 
 GOOD = guard.Service(guard.STOPPED, guard.DISABLED)
 
@@ -175,20 +178,34 @@ def command(name, state):
     return json.dumps(dict(request_id=name, source="web", state=state, command="pause"))
 
 
+ACCOUNT = AccountSnapshot(AT, D(1), D(0))
+HOUR = "2026-12-27T09:00:00+00:00"
+ZERO = '{"S1": "0", "S2": "0"}'
 NORMAL = {
     "reconciliation:BTCUSDT": AT.isoformat(),
-    "boundary_checkpoint:x:fills": "true",
-    "boundary_input:x": "{}",
-    "boundary_output:x": "{}",
-    "position_snapshot:x:BTCUSDT": '{"S1": "0", "S2": "0"}',
-    "config_version:abc": "{}",
-    "strategy_state:BTCUSDT": "{}",
-    "telegram_cursor:owner": "x",
-    "trader:last_boundary": AT.isoformat(),
+    f"boundary_checkpoint:{HOUR}:fills": "true",
+    f"boundary_input:{HOUR}": encode(
+        {"at": datetime.fromisoformat(HOUR), "bars": (), "available": ()}
+    ),
+    f"boundary_input:{HOUR}:account": encode((ACCOUNT, ())),
+    f"boundary_output:{HOUR}": encode(()),
+    f"position_snapshot:{HOUR}:BTCUSDT": ZERO,
+    "position_delta:fill-0": ZERO,
+    "daily_strategy_baseline": ZERO,
+    "config_version:" + hashlib.sha256(b"{}").hexdigest(): "{}",
+    "strategy_state:BTCUSDT": encode(S1State(Symbol.BTCUSDT, Trend.FLAT, None, None)),
+    "live_trade_ledger": encode(((), frozenset(), {}, frozenset())),
+    "telegram_cursor:owner": "demo:demo-account:1:",
+    "telegram_cursor:demo:demo-account:1:updates": '{"offset": 1}',
+    "telegram_batch:demo:demo-account:1:warnings": '{"episodes": [], "pending": []}',
+    "telegram_batch:demo:demo-account:1:pause_transitions": "[]",
+    "trader:last_boundary": HOUR,
     "pauses": "[]",
     "pause_revision": "3",
-    "equity_tracker": "{}",
+    "equity_tracker": encode(EquityTracker.open(ACCOUNT).state),
     "command:1": command("1", "completed"),
+    "notification:1:completed": command("1", "completed"),
+    "command_identity:" + encode(("web", "1")): "1",
 }
 
 
@@ -261,6 +278,77 @@ def test_a_record_of_an_order_or_an_unknown_one_is_work(trader, key):
     assert trader.left() == f"1 recovery {key.partition(':')[0]}"
 
 
+GAP = {"history_gap:BTCUSDT": "unresolved"}
+
+
+def raw(trader, key, text):
+    """A row as it lies in the file, whether or not the Trader's code would write it."""
+    trader.sql("delete from recovery_active where key = ?", encode(key))
+    trader.sql("insert into recovery_active values('demo-account', ?, ?, 0, 1)", encode(key), text)
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("history_gap", "not-known"),  # the two that Codex got through
+        ("trader:unknown_repair", "unknown"),
+        ("history_gap", "unresolved"),
+        ("history_gap:", "unresolved"),
+        ("history_gap:NOSUCHUSDT", "unresolved"),
+        ("history_gap:BTCUSDT:x", "unresolved"),
+        ("history_gap:BTCUSDT", "resolved"),
+        ("history_gap:BTCUSDT", ""),
+        ("trader", HOUR),
+        ("trader:last_boundary:x", HOUR),
+        ("pauses:x", "[]"),
+        ("pause_revision:1", "3"),
+        ("equity_tracker:x", NORMAL["equity_tracker"]),
+        ("reconciliation", HOUR),
+        ("reconciliation:NOSUCHUSDT", HOUR),
+        (f"position_snapshot:{HOUR}", ZERO),
+        ("position_snapshot:2026-12-40T09:00:00+00:00:BTCUSDT", ZERO),
+        (f"boundary_checkpoint:{HOUR}:repair", "true"),
+        ("boundary_output:x", encode(())),
+        ("telegram_cursor:demo:repair", "{}"),
+        ("command:2", command("1", "completed")),
+        ("command_identity:x", "1"),
+    ],
+)
+def test_a_name_or_a_value_that_the_trader_never_writes_is_refused(trader, key, value):
+    raw(trader, key, encode(value))
+    assert trader.left() == f"1 recovery {key.partition(':')[0]}"
+
+
+@pytest.mark.parametrize("key", [*NORMAL, *GAP])
+def test_every_record_has_to_be_readable(trader, key):
+    for value in ("", "{", '{"state": "completed"}', '{"type": "Nothing", "fields": {}}'):
+        raw(trader, key, encode(value))
+        assert trader.left() == f"1 recovery {key.partition(':')[0]}", value
+    for broken in ("3", "null", '{"tuple": 3}', '{"type": "Nothing", "fields": {}}'):
+        raw(trader, key, broken)  # the row itself; SQLite only sees to it that it is JSON
+        assert trader.left() == "the Trader's file cannot be understood"
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("trader:last_boundary", "2026-12-27T09:00:00"),
+        ("reconciliation:BTCUSDT", "2026-12-27T09:00:00+09:00"),
+        ("position_delta:fill-0", '{"S1": "0"}'),
+        ("position_delta:fill-0", '{"S1": "0", "S2": "NaN"}'),
+        ("pauses", "{}"),
+        ("pauses", '[{"kind": "x"}]'),
+        ("equity_tracker", encode(ACCOUNT)),
+        ("strategy_state:ETHUSDT", NORMAL["strategy_state:BTCUSDT"]),
+        ("config_version:" + "0" * 64, "{}"),
+        ("notification:1:rejected", command("1", "completed")),
+    ],
+)
+def test_a_readable_value_of_another_kind_is_refused(trader, key, value):
+    raw(trader, key, encode(value))
+    assert trader.left() == f"1 recovery {key.partition(':')[0]}"
+
+
 @pytest.mark.parametrize("state", ["accepted", "pending", "confirming", "x"])
 def test_a_command_that_still_runs_is_work(trader, state):
     trader.keep(**{"command:2": command("2", state)})
@@ -277,10 +365,10 @@ def test_an_order_without_an_end_is_work(trader, state, open_):
 
 
 def test_a_gap_in_the_history_means_nothing_only_without_orders(trader):
-    trader.keep(**{"history_gap:BTCUSDT": "unresolved"})
+    trader.keep(**GAP, **{"history_gap:ETHUSDT": "unresolved"})
     assert trader.left() == ""
     trader.change(lambda u: u.orders.put(replace(oms.order(), state=OrderState.CANCELLED)))
-    assert trader.left() == "1 recovery history_gap"
+    assert trader.left() == "2 recovery history_gap"
 
 
 @pytest.mark.parametrize("table", (*guard.ANY_ROW, *guard.OPEN_ROW))
