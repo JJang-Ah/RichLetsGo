@@ -2,6 +2,7 @@
 
 import asyncio
 import itertools
+import json
 import random
 from collections import deque
 from dataclasses import replace
@@ -355,6 +356,137 @@ def test_an_unknown_sequence_leaves_ours_alone_and_says_so(account, late):
     asyncio.run(scenario())
 
 
+async def resting(account, name, qty, purpose=OrderPurpose.ENTRY, strategy=S1):
+    """An order of ours that the exchange already had before somebody else traded."""
+    mine = replace(
+        order(purpose=purpose, qty=qty, suffix=name), exchange_order_id=name, strategy=strategy
+    )
+    async with account.db.unit_of_work() as u:
+        u.orders.put(mine)
+        await u.commit()
+    return mine.order_link_id
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize(
+    "out, own, expected",
+    [
+        # Codex's case: all of the old one is sold at 110, only the new one at 110 is left.
+        ("-1", ["1"], (1, 110, 10)),
+        ("-0.5", ["1"], (D("1.5"), D(160) / D("1.5"), 5)),
+        ("-1", ["0.5", "0.5"], (1, 110, 10)),
+        ("-3", ["1"], (1, 110, 10)),  # the other 2 never were ours
+        ("-1", ["2"], (2, 110, 10)),
+    ],
+)
+def test_an_entry_after_it_does_not_change_the_cost_of_what_it_sold(
+    account, out, own, expected, restart
+):
+    links = {}
+
+    async def scenario(target, confirm_after):
+        await target.protect("1")
+        for i, qty in enumerate(own):
+            links[i] = await resting(target, f"own{i}", qty)
+        await target.fill("out", out, at=1)
+        for i, qty in enumerate([*own, None]):
+            if i == confirm_after:
+                if restart:
+                    target.start()
+                await target.confirm("out", out)
+            if qty is not None:
+                await target.fill(f"own{i}", qty, at=2 + i, link=links[i])
+        if restart:
+            target.start()
+        await target.service.tick()
+        async with target.db.unit_of_work() as u:
+            book = u.portfolio.book(S1, BTC)
+            deltas = {
+                f.event.exec_id: D(
+                    json.loads(u.recovery.get("position_delta:" + f.event.exec_id))["S1"]
+                )
+                for f in u.fills.all()
+            }
+            assert [s.qty for s in book.stops] == [1]  # the stop is still there
+            outside = u.recovery.get("outside:BTCUSDT") or "0"
+            return replace(book, stops=()), outside, deltas
+
+    async def both():
+        true = await scenario(account, 0)
+        assert (true[0].qty, true[0].avg_price, true[0].realized_pnl) == expected
+        for late in range(1, len(own) + 1):
+            other = Account(InMemoryDatabase("acct", Environment.DEMO))
+            assert await scenario(other, late) == true
+        return true
+
+    asyncio.run(both())
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_the_cost_is_the_same_in_the_store_on_disk(tmp_path, late):
+    async def scenario():
+        db = SqliteDatabase(tmp_path / "b.sqlite", "acct", Environment.DEMO, now=lambda: NOW)
+        await db.migrate()
+        account = Account(db)
+        await account.protect("1")
+        link = await resting(account, "own", "1")
+        await account.fill("out", "-1", at=1)
+        if late:
+            await account.fill("own", "1", at=2, link=link)
+            account.start()
+        await account.confirm("out", "-1")
+        account.start()
+        if not late:
+            await account.fill("own", "1", at=2, link=link)
+        async with db.unit_of_work() as u:
+            book = u.portfolio.book(S1, BTC)
+            assert (book.qty, book.avg_price, book.realized_pnl) == (1, 110, 10)
+            assert book.fees == D("0.6") and [s.qty for s in book.stops] == [1]
+
+    asyncio.run(scenario())
+
+
+def test_our_own_close_after_it_still_ends_at_nothing(account):
+    async def scenario():
+        await account.protect("2")
+        link = await resting(account, "own", "-1", OrderPurpose.CLOSE)
+        await account.fill("out", "-1", at=1)
+        await account.fill("own", "-1", at=2, link=link)
+        await account.confirm("out", "-1")
+        assert await account.seen() == (0, 0, 0)
+        async with account.db.unit_of_work() as u:
+            assert u.portfolio.book(S1, BTC).realized_pnl == 20
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("case", ["bought and sold", "two strategies"])
+def test_what_cannot_be_taken_back_is_left_alone_and_said(account, case):
+    async def scenario():
+        if case == "bought and sold":
+            await account.protect("2")
+            own = [("1", OrderPurpose.ENTRY, S1), ("-1", OrderPurpose.CLOSE, S1)]
+        else:  # S2 would have been first, but its own close came after it
+            await account.hold(S1=D(1), S2=D(1))
+            own = [("-1", OrderPurpose.CLOSE, S2)]
+        await account.fill("out", "-1", at=1)
+        for i, (qty, purpose, strategy) in enumerate(own):
+            link = await resting(account, f"own{i}", qty, purpose, strategy)
+            await account.fill(f"own{i}", qty, at=2 + i, link=link)
+        before = (await account.whole())[0]
+        for _ in range(3):
+            account.start()
+            await account.confirm("out", "-1")
+        assert (await account.whole())[0] == before
+        async with account.db.unit_of_work() as u:
+            assert u.fills.get("fill-out").status is FillStatus.PENDING_ATTRIBUTION
+            actions = u.portfolio.actions()
+            assert len([a for a in actions if "sequence" in a.detail]) == 1
+            assert not any(a.kind is ActionKind.TRIM_STOP for a in actions)
+
+    asyncio.run(scenario())
+
+
 # --- with the synchronizer ----------------------------------------------------------------------
 
 
@@ -498,6 +630,59 @@ def test_an_outside_quantity_holds_the_trader_even_when_the_sums_agree(tmp_path)
         assert done and not router.gate.pauses.to_json()
         async with db.unit_of_work() as u:
             assert not u.portfolio.paused(BTC)
+        await sync.close()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_the_lookup_sells_the_old_one_and_keeps_the_entry_that_came_after(tmp_path, restart):
+    async def scenario():
+        db, clock, svc, router, ex, sync = await filled_account(tmp_path)
+        async with db.unit_of_work() as u:
+            first = next(o for o in u.orders.all() if o.purpose is OrderPurpose.ENTRY)
+            old = u.portfolio.book(first.strategy, BTC)
+            second = replace(
+                first, order_link_id=first.order_link_id + "b", exchange_order_id=None,
+                limit_price=Price(D(98)), state=OrderState.SUBMITTED, booked_qty=Qty(D(0)),
+                exchange_cum_exec_qty=D(0), created_at=clock.now(), updated_at=clock.now(),
+            )  # fmt: skip
+            u.orders.put(second)
+            await u.commit()
+        assert old.qty == 1 and old.avg_price == 100
+        # In one bar somebody sells ours at 100, then our waiting entry is filled at 98.
+        close = OrderRequest("somebody", BTC, Qty(D(-1)), OrderPurpose.CLOSE, Price(D(100)))
+        await ex.place_order(close)
+        await ex.place_order(OrderRequest.from_record(second))
+        bar(clock, ex)
+        if restart:
+            await sync.close()
+            sync = again(db, clock, svc, router, ex, tmp_path)
+        for _ in range(4):
+            clock.advance(timedelta(seconds=1))
+            assert not await sync.synchronize()
+            await sync.tick()
+        async with db.unit_of_work() as u:
+            book = u.portfolio.book(first.strategy, BTC)
+            assert (book.qty, book.avg_price, book.realized_pnl) == (1, 98, 0)
+            assert [s.qty for s in book.stops] == [1]
+            kept = u.orders.get(book.stops[0].order_key)
+            assert kept.parent_order_link_id == second.order_link_id
+            assert not u.recovery.active("outside")
+        opened = [o for o in await ex.get_open_orders(BTC) if o.trigger_price is not None]
+        assert [o.order_qty.value for o in opened] == [-1]  # one stop, of the size we hold
+        assert [p.qty.value for p in await ex.get_positions()] == [1]
+        # As after every outside reduction, the rest of that position is closed, and then it ends.
+        bar(clock, ex)
+        for _ in range(3):
+            clock.advance(timedelta(seconds=1))
+            await sync.tick()
+            done = await sync.synchronize()
+        async with db.unit_of_work() as u:
+            book = u.portfolio.book(first.strategy, BTC)
+            assert (book.qty, book.realized_pnl, book.stops) == (0, 2, ())  # 98 to 100
+            assert not u.portfolio.paused(BTC)
+        assert done and not [p for p in await ex.get_positions() if p.qty.value]
         await sync.close()
 
     asyncio.run(scenario())

@@ -227,36 +227,34 @@ class PortfolioService:
                 ),
             )
         else:
-            strategies = ([attr.strategy] if attr.strategy else []) + [StrategyId.S2, StrategyId.S1]
-            seen: set[StrategyId] = set()
-            left = abs(qty)
-            outside = outside_qty(uow, symbol)
-            if attr.external and outside * qty < 0:
-                # What outside orders opened is closed first; it never was in our books.
-                left -= min(left, abs(outside))
             allocations: list[tuple[StrategyBook, Decimal]] = []
-            for strategy in strategies:
-                if strategy in seen:
-                    continue
-                seen.add(strategy)
-                book = uow.portfolio.book(strategy, symbol)
-                amount = min(left, abs(book.qty)) if book.qty * qty < 0 else ZERO
-                if amount and attr.external:
-                    # What we only bought after it is not what it sold.
-                    held = self._held_at(uow, strategy, event)
-                    amount = min(amount, abs(held)) if held * qty < 0 else ZERO
-                if amount:
-                    allocations.append((book, amount))
-                    left -= amount
-            if left and not attr.external:
-                raise ValueError(
-                    "reduction exceeds reconciled holdings; synchronize before booking"
-                )
+            # Entries of ours after an outside fill, to be booked again on top of it.
+            again: dict[StrategyId, list[tuple[Decimal, Decimal]]] = {}
+            if attr.external:
+                taken = self._taken(uow, event)
+                if taken is None:
+                    raise ValueError("the sequence of outside fills is not known")
+                allocations = [(book, amount) for book, amount, _ in taken]
+                again = {book.strategy: entries for book, _, entries in taken}
+            else:
+                first = [attr.strategy] if attr.strategy else []
+                left = abs(qty)
+                for strategy in dict.fromkeys([*first, StrategyId.S2, StrategyId.S1]):
+                    book = uow.portfolio.book(strategy, symbol)
+                    amount = min(left, abs(book.qty)) if book.qty * qty < 0 else ZERO
+                    if amount:
+                        allocations.append((book, amount))
+                        left -= amount
+                if left:
+                    raise ValueError(
+                        "reduction exceeds reconciled holdings; synchronize before booking"
+                    )
             ours = sum((amount for _, amount in allocations), ZERO)
             if attr.external and ours != abs(qty):
                 # The rest belongs to nobody here. It is only counted, never adopted: until it is
                 # gone again the books differ from the exchange, so synchronization stays closed.
-                self._put_outside(uow, symbol, outside + qty - ours.copy_sign(qty))
+                rest = qty - ours.copy_sign(qty)
+                self._put_outside(uow, symbol, outside_qty(uow, symbol) + rest)
             fee_left = event.fee if ours == abs(qty) else event.fee * ours / abs(qty)
             for index, (book, amount) in enumerate(allocations):
                 fee = fee_left if index == len(allocations) - 1 else event.fee * amount / abs(qty)
@@ -264,6 +262,8 @@ class PortfolioService:
                 reduced = apply_book_fill(
                     book, amount if qty > 0 else -amount, event.price.value, fee
                 )
+                for entry, price in again.get(book.strategy, ()):
+                    reduced = apply_book_fill(reduced, entry, price, ZERO)
                 uow.portfolio.put_book(reduced)
                 episode = uow.episodes.active_for(book.strategy, symbol)
                 if episode:
@@ -318,16 +318,55 @@ class PortfolioService:
             and f.event.exec_time >= event.exec_time
         ]
 
-    def _held_at(self, uow: UnitOfWork, strategy: StrategyId, event: ExecutionEvent) -> Decimal:
-        """Our quantity just before `event`. known_order has seen to it that this is known."""
-        held = uow.portfolio.book(strategy, event.symbol).qty
+    def _taken(
+        self, uow: UnitOfWork, event: ExecutionEvent
+    ) -> list[tuple[StrategyBook, Decimal, list[tuple[Decimal, Decimal]]]] | None:
+        """What an outside fill takes from our books, as they were at its own moment.
+
+        Our own fills are booked at once, so some after `event` may be in the books already. Each
+        row is a book, the quantity taken from it, and our later entries (quantity, price). With
+        such entries the book is the one before them: they neither were sold by `event` nor change
+        the cost of what was. None if the later fills do not allow to tell.
+        """
+        symbol, qty = event.symbol, event.qty.value
+        books = [uow.portfolio.book(s, symbol) for s in (StrategyId.S2, StrategyId.S1)]
+        if not any(b.qty for b in books):
+            return []
+        later = []
         for fill in self._later(uow, event):
-            delta = json.loads(uow.recovery.get("position_delta:" + fill.event.exec_id) or "{}")
-            held -= Decimal(delta.get(strategy.value, 0))
-        return held
+            # Outside fills of one moment are booked by their ID.
+            if (fill.event.exec_time, fill.event.exec_id) > (event.exec_time, event.exec_id):
+                delta = json.loads(uow.recovery.get("position_delta:" + fill.event.exec_id) or "{}")
+                later.append((delta, fill.event.price.value))
+        outside, left = outside_qty(uow, symbol), abs(qty)
+        if outside * qty < 0:
+            # What outside orders opened is closed first; it never was in our books.
+            left -= min(left, abs(outside))
+        taken = []
+        for book in books:
+            after = [(Decimal(d.get(book.strategy.value, 0)), price) for d, price in later]
+            after = [(change, price) for change, price in after if change]
+            held = book.qty - sum((change for change, _ in after), ZERO)
+            amount = min(left, abs(held)) if held * qty < 0 else ZERO
+            if not amount:
+                continue
+            left -= amount
+            entries = [(change, price) for change, price in after if change * held > 0]
+            if entries:
+                if len(entries) != len(after):
+                    return None  # the cost of what was closed in between is not known any more
+                assert book.avg_price is not None
+                cost = abs(book.qty) * book.avg_price
+                cost -= sum((abs(change) * price for change, price in entries), ZERO)
+                # The average in the book has 28 digits; this takes off what rounding left there.
+                book = replace(book, qty=held, avg_price=round(cost / abs(held), 18))
+            elif amount > abs(book.qty):
+                return None  # a later fill already took it: the strategies would be mixed up
+            taken.append((book, amount, entries))
+        return taken
 
     def known_order(self, uow: UnitOfWork, events: tuple[ExecutionEvent, ...]) -> bool:
-        """Whether these outside fills of one moment leave our books the same in any order.
+        """Whether what these outside fills of one moment take from our books is known.
 
         If not, nothing is booked and no stop is reduced. The contract stays paused with the fills
         pending; once our books are flat the sequence no longer matters and they are released.
@@ -346,6 +385,8 @@ class PortfolioService:
             len(signs) == 1
             and not tied
             and all(uow.recovery.get("position_delta:" + f.event.exec_id) for f in later)
+            and self._taken(uow, replace(first, qty=Qty(sum((e.qty.value for e in events), ZERO))))
+            is not None
         )
         if not clear:
             self._emit(
