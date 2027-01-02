@@ -40,6 +40,8 @@ class Attribution:
 
 # Hooks must mutate only transactional repositories, never external objects/services.
 type BookHook = Callable[[UnitOfWork, ExecutionEvent, Attribution], None]
+# Whether fills of outside orders, all of one moment, can be booked without guessing their order.
+type OrderHook = Callable[[UnitOfWork, tuple[ExecutionEvent, ...]], bool]
 
 
 def _book(uow: UnitOfWork, fill: FillRecord, order: OrderRecord, hook: BookHook) -> FillResult:
@@ -127,6 +129,54 @@ def _adopt(uow: UnitOfWork, event: OrderEvent, reference_price: Price) -> OrderR
     )
 
 
+def is_foreign(event: OrderEvent) -> bool:
+    return all(
+        parse_order_link_id(value) is None
+        for value in (event.order_link_id, event.parent_order_link_id)
+        if value is not None
+    )
+
+
+def _release_outside(
+    uow: UnitOfWork, symbol: Symbol, hook: BookHook, known_order: OrderHook | None
+) -> list[FillResult]:
+    """Book the fills of confirmed outside orders, strictly in the order of execution.
+
+    What an outside fill takes from our books depends on the fills before it. So it waits for every
+    earlier one of its contract, whoever that belongs to.
+    """
+    results: list[FillResult] = []
+    while waiting := [
+        f
+        for f in uow.fills.all()
+        if f.status is FillStatus.PENDING_ATTRIBUTION and f.event.symbol is symbol
+    ]:
+        first = min(f.event.exec_time for f in waiting)
+        moment = sorted(
+            (f for f in waiting if f.event.exec_time == first), key=lambda f: f.event.exec_id
+        )
+        if any(not uow.recovery.get(_CONFIRMED + f.event.exchange_order_id) for f in moment):
+            break
+        if known_order is not None and not known_order(uow, tuple(f.event for f in moment)):
+            break
+        for fill in moment:
+            uow.fills.replace(replace(fill, status=FillStatus.EXTERNAL))
+            hook(uow, fill.event, Attribution(None, None, True))
+            results.append(FillResult.EXTERNAL)
+    left = {
+        _CONFIRMED + f.event.exchange_order_id
+        for f in uow.fills.all()
+        if f.status is FillStatus.PENDING_ATTRIBUTION
+    }
+    for key, _ in uow.recovery.active(_CONFIRMED):
+        if key not in left:
+            uow.recovery.archive(key)
+    return results
+
+
+_CONFIRMED = "outside_order:"  # + exchange order ID, while a fill of it still waits
+
+
 async def ingest_order_event(
     uow: UnitOfWork,
     event: OrderEvent,
@@ -134,11 +184,13 @@ async def ingest_order_event(
     *,
     reference_price: Price,
     lookup_confirmed: bool = False,
+    known_order: OrderHook | None = None,
 ) -> tuple[Transition | None, tuple[FillResult, ...]]:
     """Log EVERY event and release pending fills atomically after identity is known.
 
     lookup_confirmed is set only by a successful REST order lookup, never a WS event.
-    It authorizes EXTERNAL classification only for actual returned foreign orders.
+    It authorizes EXTERNAL classification only for actual returned foreign orders. Ingest all
+    looked-up executions first: one that is still unknown cannot hold back a later one.
     """
     async with uow:
         record = uow.orders.find(event.order_link_id, event.exchange_order_id)
@@ -151,11 +203,7 @@ async def ingest_order_event(
             uow.orders.put(record)
         uow.order_events.append(LoggedOrderEvent(event, transition))
         results: list[FillResult] = []
-        foreign = all(
-            parse_order_link_id(value) is None
-            for value in (event.order_link_id, event.parent_order_link_id)
-            if value is not None
-        )
+        confirmed = lookup_confirmed and record is None and is_foreign(event)
         for fill in uow.fills.all():
             if fill.status is not FillStatus.PENDING_ATTRIBUTION:
                 continue
@@ -168,10 +216,10 @@ async def ingest_order_event(
                 results.append(result)
                 record = uow.orders.get(record.key)
                 assert record is not None
-            elif lookup_confirmed and foreign:
-                uow.fills.replace(replace(fill, status=FillStatus.EXTERNAL))
-                hook(uow, fill.event, Attribution(None, None, True))
-                results.append(FillResult.EXTERNAL)
+            elif confirmed:
+                uow.recovery.put(_CONFIRMED + event.exchange_order_id, "true")
+        if confirmed:
+            results += _release_outside(uow, event.symbol, hook, known_order)
         await uow.commit()
         return transition, tuple(results)
 
